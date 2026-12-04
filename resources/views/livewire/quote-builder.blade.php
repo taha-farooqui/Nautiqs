@@ -2,6 +2,13 @@
     $t              = $this->totals;
     $variant        = $this->variant;
     $hasVariant     = (bool) $variant_id;
+    // Quote type drives which sections show. 'boat' behaves exactly as before.
+    $isBoat   = $this->type === 'boat';
+    $isEngine = $this->type === 'engine';
+    $isSpare  = $this->type === 'spare_parts';
+    // "ready" = the type's primary pick is done, which unlocks trade-in, the
+    // discount box and the Save button.
+    $ready    = $isBoat ? $hasVariant : ($isSpare ? (bool) $model_id : true);
     $stepActive     = 'bg-primary-800 text-white';
     $stepInactive   = 'bg-gray-200 text-gray-500';
     $cardEnabled    = 'bg-white';
@@ -50,6 +57,32 @@
     {{-- LEFT: configuration steps (always visible).
          Bottom padding clears the pinned summary bar below xl. --}}
     <div class="xl:col-span-2 space-y-4 pb-20 xl:pb-0">
+
+        {{-- Quote type — boat (full), engine only, or a model's spare parts. --}}
+        <div class="rounded-2xl border border-gray-200 p-5 {{ $cardEnabled }}">
+            <h3 class="font-semibold text-gray-900 mb-3 flex items-center gap-2">
+                <span class="w-6 h-6 rounded-full {{ $stepActive }} text-xs font-bold flex items-center justify-center"><i class="ri-price-tag-3-line"></i></span>
+                {{ __('Quote type') }}
+            </h3>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                @foreach ([
+                    'boat'        => ['ri-sailboat-line', __('Boat'), __('Boat, options, engines…')],
+                    'engine'      => ['ri-settings-3-line', __('Engine'), __('Engines only, no boat')],
+                    'spare_parts' => ['ri-tools-fill', __('Spare parts'), __("A model's spare parts")],
+                ] as $tk => [$icon, $title, $desc])
+                    <button type="button" wire:click="setType('{{ $tk }}')" @disabled($isEdit)
+                        class="text-left rounded-xl border-2 p-3 transition {{ $this->type === $tk ? 'border-primary-800 bg-primary-50' : 'border-gray-200 hover:border-gray-300' }} disabled:opacity-60 disabled:cursor-not-allowed">
+                        <div class="flex items-center gap-2">
+                            <i class="{{ $icon }} text-lg {{ $this->type === $tk ? 'text-primary-800' : 'text-gray-500' }}"></i>
+                            <span class="font-semibold text-gray-900">{{ $title }}</span>
+                        </div>
+                        <p class="text-xs text-gray-500 mt-1">{{ $desc }}</p>
+                    </button>
+                @endforeach
+            </div>
+            @error('type')<p class="text-xs text-red-600 mt-2">{{ $message }}</p>@enderror
+            @if ($isEdit)<p class="text-xs text-gray-400 mt-2">{{ __('The type is fixed once a quote is created.') }}</p>@endif
+        </div>
 
         {{-- Step 1: Client (existing or guest) --}}
         <div class="rounded-2xl border border-gray-200 p-5 {{ $cardEnabled }}">
@@ -160,7 +193,8 @@
             @endif
         </div>
 
-        {{-- Step 2: Boat model --}}
+        @if ($isBoat || $isSpare)
+        {{-- Step 2: Boat model — the model picker. Boat and spare-parts quotes both need it. --}}
         <div class="rounded-2xl border border-gray-200 p-5 {{ $cardEnabled }}">
             <h3 class="font-semibold text-gray-900 mb-3 flex items-center gap-2">
                 <span class="w-6 h-6 rounded-full {{ ($client_id || $client_mode === 'guest') ? $stepActive : $stepInactive }} text-xs font-bold flex items-center justify-center">2</span>
@@ -186,6 +220,9 @@
             </div>
         </div>
 
+        @endif
+
+        @if ($isBoat)
         {{-- Step 3: Variant --}}
         <div class="rounded-2xl border border-gray-200 p-5 {{ $model_id ? $cardEnabled : $cardDisabled }}">
             <h3 class="font-semibold text-gray-900 mb-3 flex items-center gap-2">
@@ -360,14 +397,106 @@
             @endif
         </div>
 
+        @endif  {{-- /boat-only: variant, included equipment, options --}}
+
+        {{-- Spare parts — the chosen model's parts (spare-parts quote only). --}}
+        @if ($isSpare)
+        <div class="rounded-2xl border border-gray-200 p-5 {{ $model_id ? $cardEnabled : $cardDisabled }}">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="font-semibold text-gray-900 flex items-center gap-2">
+                    <span class="w-6 h-6 rounded-full {{ $model_id ? $stepActive : $stepInactive }} text-xs font-bold flex items-center justify-center"><i class="ri-tools-fill text-xs"></i></span>
+                    {{ __('Spare parts') }}
+                    @php $spUnits = collect($this->selectedSpareParts)->sum(); @endphp
+                    @if ($spUnits > 0)<span class="text-xs text-gray-400 font-normal ml-1">{{ $spUnits }} {{ __('selected') }}</span>@endif
+                </h3>
+            </div>
+
+            @if (! $model_id)
+                <p class="text-sm text-gray-400">{{ __('Choose a brand and model first.') }}</p>
+            @else
+                @if ($this->selectedSparePartRows->isNotEmpty())
+                    <div class="mb-3 space-y-2">
+                        @foreach ($this->selectedSparePartRows as $row)
+                            @php $sym = $row->currency === 'USD' ? '$' : '€'; @endphp
+                            <div class="flex flex-wrap items-center gap-3 px-3 py-2 rounded-lg border border-primary-200 bg-primary-50/40" wire:key="spare-{{ $row->id }}">
+                                <i class="ri-tools-fill text-primary-800 shrink-0"></i>
+                                <div class="flex-1 min-w-0">
+                                    <p class="text-sm font-medium text-gray-900 break-words">{{ $row->label }}</p>
+                                    @if ($row->reference)<p class="text-xs text-gray-500">{{ __('Ref') }}: {{ $row->reference }}</p>@endif
+                                </div>
+                                <div class="flex w-full sm:w-auto flex-wrap items-center justify-end gap-x-3 gap-y-2">
+                                    <div class="flex items-center gap-1.5 shrink-0">
+                                        <label class="text-xs text-gray-500">{{ __('Qty') }}</label>
+                                        <input type="number" min="1" max="999" value="{{ $row->quantity }}"
+                                            wire:change="setSparePartQty('{{ $row->id }}', $event.target.value)"
+                                            class="w-16 text-center rounded border-gray-300 text-sm py-1 focus:border-primary-800 focus:ring-primary-800" />
+                                    </div>
+                                    <div class="flex items-center gap-1 shrink-0">
+                                        <input type="number" min="0" max="100" step="0.5" placeholder="0" value="{{ $row->discount ?: '' }}"
+                                            wire:change="setSparePartDiscount('{{ $row->id }}', $event.target.value)" title="{{ __('Discount %') }}"
+                                            class="w-16 text-right rounded border-gray-300 text-sm py-1 focus:border-primary-800 focus:ring-primary-800" />
+                                        <span class="text-xs text-gray-400">%</span>
+                                    </div>
+                                    <div class="w-24 sm:w-28 text-right shrink-0">
+                                        <span class="text-sm font-semibold {{ $row->discount > 0 ? 'text-orange-600' : 'text-gray-900' }}">{{ number_format($row->line, 0, ',', ' ') }} {{ $sym }}</span>
+                                        @if ($row->discount > 0)<div class="text-[10px] text-gray-400 line-through">{{ number_format($row->price * $row->quantity, 0, ',', ' ') }} {{ $sym }}</div>@endif
+                                    </div>
+                                    <button type="button" wire:click="toggleSparePart('{{ $row->id }}')" class="text-gray-400 hover:text-red-600 shrink-0" title="{{ __('Remove') }}"><i class="ri-close-line"></i></button>
+                                </div>
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+
+                @if ($this->sparePartCatalogue->isEmpty())
+                    <p class="text-sm text-gray-500">{{ __('This model has no spare parts yet.') }}
+                        <a href="{{ route('catalogue.models.edit', ['modelId' => $model_id, 'tab' => 'spare-parts']) }}" target="_blank" class="text-primary-800 hover:underline">{{ __('Add spare parts') }}</a>.
+                    </p>
+                @else
+                    @php
+                        $spList = $this->sparePartCatalogue->map(fn ($p) => [
+                            'id'    => (string) $p->_id,
+                            'label' => trim(($p->reference ? $p->reference . ' · ' : '') . $p->label),
+                            'price' => (float) $p->price,
+                            'sym'   => ($p->currency ?: 'EUR') === 'USD' ? '$' : '€',
+                        ])->values()->all();
+                    @endphp
+                    <div x-data="engineDropdown(@js($spList), @js(array_keys($this->selectedSpareParts)), 'selectedSpareParts', 'toggleSparePart')" class="relative">
+                        <button type="button" @click="open = !open" class="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border border-gray-200 bg-white hover:border-gray-300 text-left">
+                            <span class="flex items-center gap-2 min-w-0"><i class="ri-add-line text-gray-400"></i><span class="text-sm text-gray-500">{{ __('Add a spare part…') }}</span></span>
+                            <i class="ri-arrow-down-s-line text-gray-400" :class="open ? 'rotate-180' : ''"></i>
+                        </button>
+                        <div x-show="open" x-cloak @click.outside="open = false" class="absolute z-30 left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg overflow-hidden">
+                            <div class="p-2 border-b border-gray-100">
+                                <input type="search" x-model="query" placeholder="{{ __('Search by name or reference…') }}" @keydown.escape="open = false" class="w-full px-3 py-1.5 text-sm rounded-md border-gray-200 focus:border-primary-800 focus:ring-primary-800" />
+                            </div>
+                            <ul class="max-h-72 overflow-y-auto py-1" wire:ignore>
+                                <template x-for="row in filtered" :key="row.id">
+                                    <li>
+                                        <button type="button" @click="toggle(row)" :class="isSelected(row.id) ? 'bg-primary-50/40' : 'hover:bg-gray-50'" class="w-full text-left px-3 py-2 flex items-center justify-between gap-3">
+                                            <span class="flex items-center gap-2 min-w-0"><i class="text-base shrink-0" :class="isSelected(row.id) ? 'ri-checkbox-line text-primary-800' : 'ri-checkbox-blank-line text-gray-300'"></i><span class="text-sm font-medium text-gray-900 truncate" x-text="row.label"></span></span>
+                                            <span class="text-sm font-semibold text-gray-900 shrink-0" x-text="row.price.toLocaleString('fr-FR') + ' ' + row.sym"></span>
+                                        </button>
+                                    </li>
+                                </template>
+                                <template x-if="filtered.length === 0"><li class="px-3 py-4 text-center text-sm text-gray-500 italic">{{ __('No spare part matches.') }}</li></template>
+                            </ul>
+                        </div>
+                    </div>
+                @endif
+            @endif
+        </div>
+        @endif
+
+        @if ($isBoat || $isEngine)
         {{-- Step 5b: Engines. Not tied to a specific variant, but gated behind
              variant selection — totals can't render until a variant exists.
              Multi-select with quantities: twin and triple installations are
              normal, so the same engine can appear 2 or 3 times. --}}
-        <div class="rounded-2xl border border-gray-200 p-5 {{ $hasVariant ? $cardEnabled : $cardDisabled }}">
+        <div class="rounded-2xl border border-gray-200 p-5 {{ $ready ? $cardEnabled : $cardDisabled }}">
             <div class="flex items-center justify-between mb-3">
                 <h3 class="font-semibold text-gray-900 flex items-center gap-2">
-                    <span class="w-6 h-6 rounded-full {{ $hasVariant ? $stepActive : $stepInactive }} text-xs font-bold flex items-center justify-center">
+                    <span class="w-6 h-6 rounded-full {{ $ready ? $stepActive : $stepInactive }} text-xs font-bold flex items-center justify-center">
                         <i class="ri-settings-3-line text-xs"></i>
                     </span>
                     {{ __('Engines') }}
@@ -576,10 +705,10 @@
         {{-- Step 5c: Accessories — third-party add-ons (GPS, audio, fishing
              gear) from the dealer's accessories catalogue, tied to no boat or
              engine. Their own block on the quote and the PDF. --}}
-        <div class="rounded-2xl border border-gray-200 p-5 {{ $hasVariant ? $cardEnabled : $cardDisabled }}">
+        <div class="rounded-2xl border border-gray-200 p-5 {{ $ready ? $cardEnabled : $cardDisabled }}">
             <div class="flex items-center justify-between mb-3">
                 <h3 class="font-semibold text-gray-900 flex items-center gap-2">
-                    <span class="w-6 h-6 rounded-full {{ $hasVariant ? $stepActive : $stepInactive }} text-xs font-bold flex items-center justify-center">
+                    <span class="w-6 h-6 rounded-full {{ $ready ? $stepActive : $stepInactive }} text-xs font-bold flex items-center justify-center">
                         <i class="ri-shopping-bag-3-line text-xs"></i>
                     </span>
                     {{ __('Accessories') }}
@@ -691,14 +820,16 @@
             @endif
         </div>
 
-        {{-- Step 6: Custom items --}}
-        <div class="rounded-2xl border border-gray-200 p-5 {{ $hasVariant ? $cardEnabled : $cardDisabled }}">
+        @endif  {{-- /engines + accessories (boat or engine quote) --}}
+
+        {{-- Step 6: Custom items — available in every quote type (labour, fees…). --}}
+        <div class="rounded-2xl border border-gray-200 p-5 {{ $ready ? $cardEnabled : $cardDisabled }}">
             <div class="flex items-center justify-between mb-3">
                 <h3 class="font-semibold text-gray-900 flex items-center gap-2">
-                    <span class="w-6 h-6 rounded-full {{ $hasVariant ? $stepActive : $stepInactive }} text-xs font-bold flex items-center justify-center">6</span>
+                    <span class="w-6 h-6 rounded-full {{ $ready ? $stepActive : $stepInactive }} text-xs font-bold flex items-center justify-center">6</span>
                     {{ __('Custom line items') }}
                 </h3>
-                @if ($hasVariant)
+                @if ($ready)
                     <button type="button" wire:click="addCustomItem"
                         class="text-sm font-medium text-primary-800 hover:text-primary-900">
                         <i class="ri-add-line"></i> {{ __('Add line item') }}
@@ -706,8 +837,8 @@
                 @endif
             </div>
 
-            @if (! $hasVariant)
-                <p class="text-sm text-gray-400">{{ __('Pick a variant first.') }}</p>
+            @if (! $ready)
+                <p class="text-sm text-gray-400">{{ __('Make your selection first.') }}</p>
             @elseif (empty($custom_items))
                 <p class="text-sm text-gray-500 text-center py-3">{{ __('Add transport, preparation, admin fees, etc.') }}</p>
             @else
@@ -741,18 +872,19 @@
             @endif
         </div>
 
+        @if ($isBoat || $isEngine)
         {{-- Step 7: Trade-in — shown outright; a trade-in is part of the deal
-             being discussed, not a concession held back. --}}
-        <div class="rounded-2xl border border-gray-200 p-5 {{ $hasVariant ? $cardEnabled : $cardDisabled }}">
+             being discussed, not a concession held back. (Not on spare-parts quotes.) --}}
+        <div class="rounded-2xl border border-gray-200 p-5 {{ $ready ? $cardEnabled : $cardDisabled }}">
             <div class="flex items-center gap-3 mb-3">
-                <span class="w-6 h-6 rounded-full {{ $hasVariant ? $stepActive : $stepInactive }} text-xs font-bold flex items-center justify-center">7</span>
+                <span class="w-6 h-6 rounded-full {{ $ready ? $stepActive : $stepInactive }} text-xs font-bold flex items-center justify-center">7</span>
                 <h3 class="font-semibold text-gray-900">{{ __('Trade-in') }} <span class="text-xs text-gray-400 font-normal">{{ __('Optional') }}</span></h3>
                 <label class="ml-auto inline-flex items-center gap-2 text-sm">
-                    <input type="checkbox" wire:model.live="hasTradeIn" @disabled(! $hasVariant) class="rounded text-primary-800 focus:ring-primary-800" />
+                    <input type="checkbox" wire:model.live="hasTradeIn" @disabled(! $ready) class="rounded text-primary-800 focus:ring-primary-800" />
                     {{ __('Include a trade-in') }}
                 </label>
             </div>
-            @if ($hasTradeIn && $hasVariant)
+            @if ($hasTradeIn && $ready)
                 <div class="space-y-3">
                     <div class="flex items-center gap-3">
                         <label class="text-sm text-gray-700 w-28 shrink-0">{{ __('Trade-in name') }}</label>
@@ -771,6 +903,7 @@
                 </div>
             @endif
         </div>
+        @endif  {{-- /trade-in (boat or engine quote) --}}
 
         {{-- Discounts sit behind "More options", collapsed by default: the
              dealer often has the buyer beside them, and showing what can be
@@ -792,9 +925,9 @@
              carries no hover: variants to use instead. --}}
         <style>.nq-more-toggle:not(:disabled):hover { background-color: #f9fafb; }</style>
         <div x-data="{ open: @js($discountsInUse) }">
-            <button type="button" x-on:click="open = ! open" @disabled(! $hasVariant)
+            <button type="button" x-on:click="open = ! open" @disabled(! $ready)
                 class="nq-more-toggle w-full flex items-center gap-2 rounded-2xl border border-gray-200 px-5 py-3 text-sm font-medium text-gray-700 transition bg-white"
-                @if (! $hasVariant) style="opacity:.6;cursor:not-allowed" @endif>
+                @if (! $ready) style="opacity:.6;cursor:not-allowed" @endif>
                 <i class="ri-price-tag-3-line text-gray-400"></i>
                 <span>{{ __('More options') }}</span>
                 <span class="text-xs text-gray-400">{{ __('discounts') }}</span>
@@ -808,13 +941,16 @@
                  keeps their state while the panel is closed. Inline
                  display:none because the bundle has no [x-cloak] rule. --}}
             <div x-show="open" x-cloak style="display:none" class="mt-4">
-        {{-- Step 8: Discounts (boat / options / engines / global) --}}
-        <div class="rounded-2xl border border-gray-200 p-5 {{ $hasVariant ? $cardEnabled : $cardDisabled }}">
+        {{-- Step 8: Discounts (boat / options / engines / global). Block
+             discounts are boat-only; engine & spare-parts quotes use per-line
+             and the global discount. --}}
+        <div class="rounded-2xl border border-gray-200 p-5 {{ $ready ? $cardEnabled : $cardDisabled }}">
             <h3 class="font-semibold text-gray-900 mb-3 flex items-center gap-2">
-                <span class="w-6 h-6 rounded-full {{ $hasVariant ? $stepActive : $stepInactive }} text-xs font-bold flex items-center justify-center">8</span>
+                <span class="w-6 h-6 rounded-full {{ $ready ? $stepActive : $stepInactive }} text-xs font-bold flex items-center justify-center">8</span>
                 {{ __('Discounts') }}
             </h3>
             <div class="space-y-3">
+                @if ($isBoat)
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
                     <label class="w-full sm:w-auto sm:flex-1 min-w-0 text-sm text-gray-700 break-words">{{ __('Boat discount') }} <span class="text-xs text-gray-400">{{ __('(applies to base price only)') }}</span></label>
                     {{-- % / EUR switch: dealers negotiate both ways ("10% off"
@@ -822,17 +958,17 @@
                          live; the calculator converts a euro entry into the
                          equivalent percentage of whatever it discounts. --}}
                     <div class="inline-flex rounded overflow-hidden border border-gray-300">
-                        <button type="button" wire:click="$set('boat_discount_mode', 'pct')" @disabled(! $hasVariant)
+                        <button type="button" wire:click="$set('boat_discount_mode', 'pct')" @disabled(! $ready)
                             class="px-2 py-1 text-xs font-semibold {{ $boat_discount_mode === 'pct' ? 'bg-primary-800 text-white' : 'bg-white text-gray-600 hover:bg-gray-100' }}">%</button>
-                        <button type="button" wire:click="$set('boat_discount_mode', 'eur')" @disabled(! $hasVariant)
+                        <button type="button" wire:click="$set('boat_discount_mode', 'eur')" @disabled(! $ready)
                             class="px-2 py-1 text-xs font-semibold {{ $boat_discount_mode === 'eur' ? 'bg-primary-800 text-white' : 'bg-white text-gray-600 hover:bg-gray-100' }}">€</button>
                     </div>
                     @if ($boat_discount_mode === 'eur')
-                        <input type="number" min="0" step="50" wire:model.live.debounce.300ms="boat_discount_amount" @disabled(! $hasVariant)
+                        <input type="number" min="0" step="50" wire:model.live.debounce.300ms="boat_discount_amount" @disabled(! $ready)
                             class="w-24 text-right rounded border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800 disabled:bg-gray-100" />
                         <span class="text-sm text-gray-500 w-3">€</span>
                     @else
-                        <input type="number" min="0" max="100" step="0.5" wire:model.live.debounce.300ms="boat_discount_pct" @disabled(! $hasVariant)
+                        <input type="number" min="0" max="100" step="0.5" wire:model.live.debounce.300ms="boat_discount_pct" @disabled(! $ready)
                             class="w-24 text-right rounded border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800 disabled:bg-gray-100" />
                         <span class="text-sm text-gray-500 w-3">%</span>
                     @endif
@@ -852,17 +988,17 @@
                          live; the calculator converts a euro entry into the
                          equivalent percentage of whatever it discounts. --}}
                     <div class="inline-flex rounded overflow-hidden border border-gray-300">
-                        <button type="button" wire:click="$set('options_discount_mode', 'pct')" @disabled(! $hasVariant)
+                        <button type="button" wire:click="$set('options_discount_mode', 'pct')" @disabled(! $ready)
                             class="px-2 py-1 text-xs font-semibold {{ $options_discount_mode === 'pct' ? 'bg-primary-800 text-white' : 'bg-white text-gray-600 hover:bg-gray-100' }}">%</button>
-                        <button type="button" wire:click="$set('options_discount_mode', 'eur')" @disabled(! $hasVariant)
+                        <button type="button" wire:click="$set('options_discount_mode', 'eur')" @disabled(! $ready)
                             class="px-2 py-1 text-xs font-semibold {{ $options_discount_mode === 'eur' ? 'bg-primary-800 text-white' : 'bg-white text-gray-600 hover:bg-gray-100' }}">€</button>
                     </div>
                     @if ($options_discount_mode === 'eur')
-                        <input type="number" min="0" step="50" wire:model.live.debounce.300ms="options_discount_amount" @disabled(! $hasVariant)
+                        <input type="number" min="0" step="50" wire:model.live.debounce.300ms="options_discount_amount" @disabled(! $ready)
                             class="w-24 text-right rounded border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800 disabled:bg-gray-100" />
                         <span class="text-sm text-gray-500 w-3">€</span>
                     @else
-                        <input type="number" min="0" max="100" step="0.5" wire:model.live.debounce.300ms="options_discount_pct" @disabled(! $hasVariant)
+                        <input type="number" min="0" max="100" step="0.5" wire:model.live.debounce.300ms="options_discount_pct" @disabled(! $ready)
                             class="w-24 text-right rounded border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800 disabled:bg-gray-100" />
                         <span class="text-sm text-gray-500 w-3">%</span>
                     @endif
@@ -882,17 +1018,17 @@
                          live; the calculator converts a euro entry into the
                          equivalent percentage of whatever it discounts. --}}
                     <div class="inline-flex rounded overflow-hidden border border-gray-300">
-                        <button type="button" wire:click="$set('engines_discount_mode', 'pct')" @disabled(! $hasVariant)
+                        <button type="button" wire:click="$set('engines_discount_mode', 'pct')" @disabled(! $ready)
                             class="px-2 py-1 text-xs font-semibold {{ $engines_discount_mode === 'pct' ? 'bg-primary-800 text-white' : 'bg-white text-gray-600 hover:bg-gray-100' }}">%</button>
-                        <button type="button" wire:click="$set('engines_discount_mode', 'eur')" @disabled(! $hasVariant)
+                        <button type="button" wire:click="$set('engines_discount_mode', 'eur')" @disabled(! $ready)
                             class="px-2 py-1 text-xs font-semibold {{ $engines_discount_mode === 'eur' ? 'bg-primary-800 text-white' : 'bg-white text-gray-600 hover:bg-gray-100' }}">€</button>
                     </div>
                     @if ($engines_discount_mode === 'eur')
-                        <input type="number" min="0" step="50" wire:model.live.debounce.300ms="engines_discount_amount" @disabled(! $hasVariant)
+                        <input type="number" min="0" step="50" wire:model.live.debounce.300ms="engines_discount_amount" @disabled(! $ready)
                             class="w-24 text-right rounded border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800 disabled:bg-gray-100" />
                         <span class="text-sm text-gray-500 w-3">€</span>
                     @else
-                        <input type="number" min="0" max="100" step="0.5" wire:model.live.debounce.300ms="engines_discount_pct" @disabled(! $hasVariant)
+                        <input type="number" min="0" max="100" step="0.5" wire:model.live.debounce.300ms="engines_discount_pct" @disabled(! $ready)
                             class="w-24 text-right rounded border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800 disabled:bg-gray-100" />
                         <span class="text-sm text-gray-500 w-3">%</span>
                     @endif
@@ -905,6 +1041,7 @@
                         @else — @endif
                     </span>
                 </div>
+                @endif  {{-- /boat-only block discounts (boat / options / engines) --}}
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
                     <label class="w-full sm:w-auto sm:flex-1 min-w-0 text-sm text-gray-700 break-words">{{ __('Global discount') }} <span class="text-xs text-gray-400">{{ __('(applies to the entire quote)') }}</span></label>
                     {{-- % / EUR switch: dealers negotiate both ways ("10% off"
@@ -912,17 +1049,17 @@
                          live; the calculator converts a euro entry into the
                          equivalent percentage of whatever it discounts. --}}
                     <div class="inline-flex rounded overflow-hidden border border-gray-300">
-                        <button type="button" wire:click="$set('global_discount_mode', 'pct')" @disabled(! $hasVariant)
+                        <button type="button" wire:click="$set('global_discount_mode', 'pct')" @disabled(! $ready)
                             class="px-2 py-1 text-xs font-semibold {{ $global_discount_mode === 'pct' ? 'bg-primary-800 text-white' : 'bg-white text-gray-600 hover:bg-gray-100' }}">%</button>
-                        <button type="button" wire:click="$set('global_discount_mode', 'eur')" @disabled(! $hasVariant)
+                        <button type="button" wire:click="$set('global_discount_mode', 'eur')" @disabled(! $ready)
                             class="px-2 py-1 text-xs font-semibold {{ $global_discount_mode === 'eur' ? 'bg-primary-800 text-white' : 'bg-white text-gray-600 hover:bg-gray-100' }}">€</button>
                     </div>
                     @if ($global_discount_mode === 'eur')
-                        <input type="number" min="0" step="50" wire:model.live.debounce.300ms="global_discount_amount" @disabled(! $hasVariant)
+                        <input type="number" min="0" step="50" wire:model.live.debounce.300ms="global_discount_amount" @disabled(! $ready)
                             class="w-24 text-right rounded border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800 disabled:bg-gray-100" />
                         <span class="text-sm text-gray-500 w-3">€</span>
                     @else
-                        <input type="number" min="0" max="100" step="0.5" wire:model.live.debounce.300ms="global_discount_pct" @disabled(! $hasVariant)
+                        <input type="number" min="0" max="100" step="0.5" wire:model.live.debounce.300ms="global_discount_pct" @disabled(! $ready)
                             class="w-24 text-right rounded border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800 disabled:bg-gray-100" />
                         <span class="text-sm text-gray-500 w-3">%</span>
                     @endif
@@ -941,9 +1078,9 @@
         </div>
 
         {{-- Step 9: Quote settings + internal notes --}}
-        <div class="rounded-2xl border border-gray-200 p-5 {{ $hasVariant ? $cardEnabled : $cardDisabled }}">
+        <div class="rounded-2xl border border-gray-200 p-5 {{ $ready ? $cardEnabled : $cardDisabled }}">
             <h3 class="font-semibold text-gray-900 mb-3 flex items-center gap-2">
-                <span class="w-6 h-6 rounded-full {{ $hasVariant ? $stepActive : $stepInactive }} text-xs font-bold flex items-center justify-center">9</span>
+                <span class="w-6 h-6 rounded-full {{ $ready ? $stepActive : $stepInactive }} text-xs font-bold flex items-center justify-center">9</span>
                 {{ __('Quote settings') }}
             </h3>
             {{-- No manual USD→EUR field: the rate is fetched live from the ECB
@@ -952,10 +1089,10 @@
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                     <label class="block text-xs font-medium text-gray-700 mb-1">{{ __('VAT rate %') }}</label>
-                    <input type="number" step="0.1" wire:model.live.debounce.300ms="vat_rate" @disabled(! $hasVariant)
+                    <input type="number" step="0.1" wire:model.live.debounce.300ms="vat_rate" @disabled(! $ready)
                         class="w-full rounded border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800 disabled:bg-gray-100" />
                     <label class="mt-2 flex items-start gap-2 cursor-pointer text-[11px] text-gray-600 leading-tight">
-                        <input type="checkbox" wire:model.live="per_option_vat" @disabled(! $hasVariant)
+                        <input type="checkbox" wire:model.live="per_option_vat" @disabled(! $ready)
                             class="mt-0.5 rounded border-gray-300 text-primary-800 focus:ring-primary-800" />
                         <span>
                             {{ __('Apply per-option VAT separately') }}
@@ -965,7 +1102,7 @@
                 </div>
                 <div>
                     <label class="block text-xs font-medium text-gray-700 mb-1">{{ __('Display mode') }}</label>
-                    <select wire:model.live="display_mode" @disabled(! $hasVariant)
+                    <select wire:model.live="display_mode" @disabled(! $ready)
                         class="w-full rounded border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800 disabled:bg-gray-100">
                         <option value="TTC">{{ __('TTC (incl. VAT)') }}</option>
                         <option value="HT">{{ __('HT (excl. VAT)') }}</option>
@@ -984,17 +1121,17 @@
                 </p>
                 <div class="flex flex-wrap items-center gap-3">
                     <div class="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 text-sm">
-                        <button type="button" wire:click="$set('validity_mode', 'default')" @disabled(! $hasVariant)
+                        <button type="button" wire:click="$set('validity_mode', 'default')" @disabled(! $ready)
                             class="px-3 py-1.5 rounded-md font-medium {{ $validity_mode === 'default' ? 'bg-white shadow-sm text-primary-800' : 'text-gray-600 hover:text-gray-900' }}">
                             {{ __('30 days') }}
                         </button>
-                        <button type="button" wire:click="$set('validity_mode', 'custom')" @disabled(! $hasVariant)
+                        <button type="button" wire:click="$set('validity_mode', 'custom')" @disabled(! $ready)
                             class="px-3 py-1.5 rounded-md font-medium {{ $validity_mode === 'custom' ? 'bg-white shadow-sm text-primary-800' : 'text-gray-600 hover:text-gray-900' }}">
                             {{ __('Choose a date') }}
                         </button>
                     </div>
                     @if ($validity_mode === 'custom')
-                        <input type="date" wire:model.live="valid_until" min="{{ now()->format('Y-m-d') }}" @disabled(! $hasVariant)
+                        <input type="date" wire:model.live="valid_until" min="{{ now()->format('Y-m-d') }}" @disabled(! $ready)
                             class="rounded border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800 disabled:bg-gray-100" />
                     @else
                         <span class="text-sm text-gray-700">
@@ -1016,22 +1153,22 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                         <label class="block text-xs font-medium text-gray-700 mb-1">{{ __('Payment') }}</label>
-                        <input type="text" wire:model.live.debounce.500ms="terms_payment" @disabled(! $hasVariant)
+                        <input type="text" wire:model.live.debounce.500ms="terms_payment" @disabled(! $ready)
                             class="w-full rounded border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800 disabled:bg-gray-100" />
                     </div>
                     <div>
                         <label class="block text-xs font-medium text-gray-700 mb-1">{{ __('Delivery') }}</label>
-                        <input type="text" wire:model.live.debounce.500ms="terms_delivery" @disabled(! $hasVariant)
+                        <input type="text" wire:model.live.debounce.500ms="terms_delivery" @disabled(! $ready)
                             class="w-full rounded border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800 disabled:bg-gray-100" />
                     </div>
                     <div>
                         <label class="block text-xs font-medium text-gray-700 mb-1">{{ __('Warranty') }}</label>
-                        <input type="text" wire:model.live.debounce.500ms="terms_warranty" @disabled(! $hasVariant)
+                        <input type="text" wire:model.live.debounce.500ms="terms_warranty" @disabled(! $ready)
                             class="w-full rounded border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800 disabled:bg-gray-100" />
                     </div>
                     <div>
                         <label class="block text-xs font-medium text-gray-700 mb-1">{{ __('Notes') }}</label>
-                        <input type="text" wire:model.live.debounce.500ms="terms_notes" @disabled(! $hasVariant)
+                        <input type="text" wire:model.live.debounce.500ms="terms_notes" @disabled(! $ready)
                             class="w-full rounded border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800 disabled:bg-gray-100" />
                     </div>
                 </div>
@@ -1044,7 +1181,7 @@
                         <i class="ri-lock-2-line"></i> {{ __('Never in PDF') }}
                     </span>
                 </label>
-                <textarea wire:model.live.debounce.500ms="internal_notes" rows="2" @disabled(! $hasVariant)
+                <textarea wire:model.live.debounce.500ms="internal_notes" rows="2" @disabled(! $ready)
                     class="w-full rounded border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800 disabled:bg-gray-100"></textarea>
             </div>
         </div>
@@ -1105,7 +1242,13 @@
             @if (! $t)
                 <div class="p-8 text-center text-sm text-gray-500">
                     <i class="ri-sailboat-line text-4xl text-gray-300 mb-3 block"></i>
-                    {{ __('Select a boat variant to see totals.') }}
+                    @if ($isEngine)
+                        {{ __('Add an engine to see totals.') }}
+                    @elseif ($isSpare)
+                        {{ __('Pick a boat model and its spare parts to see totals.') }}
+                    @else
+                        {{ __('Select a boat variant to see totals.') }}
+                    @endif
                 </div>
             @else
                 @php

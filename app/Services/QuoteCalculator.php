@@ -116,6 +116,8 @@ class QuoteCalculator
                 // Accessory maker (e.g. Garmin), shown on the quote/PDF. Null for
                 // boat options and engines, which carry no accessory brand.
                 'brand'              => $opt['brand'] ?? null,
+                // Spare-part reference / part number, shown on the quote/PDF.
+                'reference'          => $opt['reference'] ?? null,
                 'category'           => $opt['category'] ?? 'Options',
                 'label'              => $opt['label'] ?? '',
                 'description'        => $opt['description'] ?? null,

@@ -38,6 +38,7 @@ class Quote extends Model
         'company_id',
         'number',            // Q-YYYY-NNN (§11.1)
         'status',
+        'type',              // 'boat' (full) | 'engine' (engines only) | 'spare_parts'
         'client_id',
 
         // Client snapshot — frozen at creation so an edit/delete of the

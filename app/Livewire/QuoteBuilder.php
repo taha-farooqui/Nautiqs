@@ -29,6 +29,15 @@ class QuoteBuilder extends Component
     public ?string $quoteId = null;              // edit mode when set
     public bool $isEdit = false;
 
+    // Quote type (§ new): 'boat' is the full flow; 'engine' is engines only
+    // (no boat); 'spare_parts' picks a model then its spare parts. The builder
+    // shows only the sections a type needs; 'boat' behaves exactly as before.
+    public string $type = 'boat';
+
+    // Spare-parts quote: the model's spare parts chosen, id => qty, + per-line %.
+    public array $selectedSpareParts = [];
+    public array $sparePartDiscounts = [];
+
     // §8.1 Step 1 — Client
     public string $client_mode = 'existing'; // 'existing' | 'guest'
     public ?string $client_id = null;
@@ -167,6 +176,7 @@ class QuoteBuilder extends Component
         $model = CompanyBoatModel::find($this->model_id);
         $this->brand_id   = $model?->company_brand_id;
         $this->variant_id = $quote->variant_id;
+        $this->type       = $quote->type ?? 'boat';
 
         $this->selectedOptions = [];
         $this->optionDiscounts = [];
@@ -176,8 +186,18 @@ class QuoteBuilder extends Component
         $this->accessoryDiscounts = [];
         $this->selectedExtras = [];
         $this->extraDiscounts = [];
+        $this->selectedSpareParts = [];
+        $this->sparePartDiscounts = [];
         foreach (($quote->options ?? []) as $row) {
             if (empty($row['option_id'])) continue;
+            if (($row['source'] ?? null) === 'spare') {
+                if (str_starts_with($row['option_id'], 'spare:')) {
+                    $id = substr($row['option_id'], 6);
+                    $this->selectedSpareParts[$id] = $row['quantity'] ?? 1;
+                    $this->sparePartDiscounts[$id] = $row['item_discount_pct'] ?? $row['discount_pct'] ?? 0;
+                }
+                continue;
+            }
             if (($row['source'] ?? null) === 'extra') {
                 if (str_starts_with($row['option_id'], 'extra:')) {
                     $id = substr($row['option_id'], 6);
@@ -352,8 +372,37 @@ class QuoteBuilder extends Component
             ->groupBy('category');
     }
 
-    public function updatedBrandId()      { $this->model_id = null; $this->variant_id = null; $this->selectedOptions = []; }
-    public function updatedModelId()      { $this->variant_id = null; $this->selectedOptions = []; }
+    public function updatedBrandId()      { $this->model_id = null; $this->variant_id = null; $this->selectedOptions = []; $this->selectedSpareParts = []; $this->sparePartDiscounts = []; }
+    public function updatedModelId()      { $this->variant_id = null; $this->selectedOptions = []; $this->selectedSpareParts = []; $this->sparePartDiscounts = []; }
+
+    /** Switch the quote type, clearing selections that don't belong to it. */
+    public function setType(string $type): void
+    {
+        if (! in_array($type, ['boat', 'engine', 'spare_parts'], true)) return;
+        $this->type = $type;
+
+        if ($type !== 'boat') {
+            $this->variant_id = null;
+            $this->selectedOptions = [];
+            $this->optionDiscounts = [];
+            $this->boat_discount_pct = 0;    $this->boat_discount_amount = 0;
+            $this->options_discount_pct = 0; $this->options_discount_amount = 0;
+        }
+        if ($type !== 'spare_parts') {
+            $this->selectedSpareParts = [];
+            $this->sparePartDiscounts = [];
+        }
+        if ($type === 'engine') {
+            $this->brand_id = null; $this->model_id = null;
+        }
+        if ($type === 'spare_parts') {
+            // A spare-parts quote carries no engines, accessories or trade-in.
+            $this->selectedEngines = [];     $this->engineDiscounts = [];
+            $this->selectedAccessories = []; $this->accessoryDiscounts = [];
+            $this->selectedExtras = [];      $this->extraDiscounts = [];
+            $this->hasTradeIn = false;
+        }
+    }
 
     /**
      * Open the inline quick-add-client drawer with a clean form.
@@ -686,6 +735,71 @@ class QuoteBuilder extends Component
             ->values();
     }
 
+    /** The selected model's spare parts, for the spare-parts picker. */
+    #[Computed]
+    public function sparePartCatalogue()
+    {
+        if (! $this->model_id) return collect();
+
+        return \App\Models\CompanySparePart::where('company_model_id', $this->model_id)
+            ->where('is_archived', '!=', true)->orderBy('position')->orderBy('label')->get();
+    }
+
+    public function toggleSparePart(string $id): void
+    {
+        if (isset($this->selectedSpareParts[$id])) {
+            unset($this->selectedSpareParts[$id], $this->sparePartDiscounts[$id]);
+        } elseif (\App\Models\CompanySparePart::find($id)) {
+            $this->selectedSpareParts[$id] = 1;
+        }
+    }
+
+    public function setSparePartQty(string $id, $qty): void
+    {
+        if (isset($this->selectedSpareParts[$id])) {
+            $this->selectedSpareParts[$id] = max(1, min((int) $qty, 999));
+        }
+    }
+
+    public function setSparePartDiscount(string $id, $pct): void
+    {
+        if (! isset($this->selectedSpareParts[$id])) return;
+        $pct = $pct === '' ? 0 : (float) $pct;
+        $this->sparePartDiscounts[$id] = max(0, min($pct, 100));
+    }
+
+    /** The spare parts on the quote, resolved from the catalogue, in order. */
+    #[Computed]
+    public function selectedSparePartRows()
+    {
+        if (empty($this->selectedSpareParts)) {
+            return collect();
+        }
+        $byId = \App\Models\CompanySparePart::whereIn('_id', array_keys($this->selectedSpareParts))->get()
+            ->keyBy(fn ($p) => (string) $p->_id);
+
+        return collect($this->selectedSpareParts)
+            ->map(function ($qty, $id) use ($byId) {
+                $p = $byId[$id] ?? null;
+                if (! $p) return null;
+                $discount = (float) ($this->sparePartDiscounts[$id] ?? 0);
+
+                return (object) [
+                    'id'        => $id,
+                    'model'     => $p,
+                    'reference' => $p->reference ?: null,
+                    'label'     => $p->label,
+                    'price'     => (float) $p->price,
+                    'currency'  => $p->currency ?: 'EUR',
+                    'quantity'  => (int) $qty,
+                    'discount'  => $discount,
+                    'line'      => (float) $p->price * (int) $qty * (1 - $discount / 100),
+                ];
+            })
+            ->filter()
+            ->values();
+    }
+
     /**
      * The chosen engines, resolved straight from the library so a selection
      * survives a variant change that filters it out of the HP-matched list.
@@ -802,7 +916,9 @@ class QuoteBuilder extends Component
         if (! $company) return null;
 
         $variant = $this->variant;
-        if (! $variant) return null;
+        // Engine and spare-parts quotes have no boat variant; only a boat
+        // quote needs one before the summary can compute.
+        if ($this->type === 'boat' && ! $variant) return null;
 
         // Brand portal: the account managing this boat's brand, if any — its
         // options' lines are tagged with it so the brand sees its share.
@@ -918,12 +1034,30 @@ class QuoteBuilder extends Component
             ];
         }
 
+        // Spare parts (spare-parts quote) — their own category on the PDF.
+        foreach ($this->selectedSparePartRows as $row) {
+            $p = $row->model;
+            $optionsPayload[] = [
+                'option_id'    => 'spare:' . $row->id,
+                'category'     => 'Spare part',
+                'label'        => $p->label,
+                'reference'    => $p->reference ?: null,
+                'unit_price'   => (float) $p->price,
+                'unit_cost'    => $p->cost !== null ? (float) $p->cost : null,
+                'currency'     => $row->currency,
+                'vat_rate'     => $p->vat_rate,
+                'quantity'     => $row->quantity,
+                'discount_pct' => $row->discount,
+                'source'       => 'spare',
+            ];
+        }
+
         // FX: if the variant or any option uses a non-EUR currency and the
         // user hasn't entered an exchange rate manually, fetch the live
         // USD→EUR rate from FxRateService. Falls back to 1.0 if FX is
         // unreachable (calculator will then treat amounts as EUR). One
         // rate per quote — matches the snapshot semantics in spec §15.
-        $variantCcy = $variant->currency ?? 'EUR';
+        $variantCcy = $variant ? ($variant->currency ?? 'EUR') : 'EUR';
         $needsFx = $variantCcy !== 'EUR'
             || collect($optionsPayload)->contains(fn ($p) => ($p['currency'] ?? 'EUR') !== 'EUR');
         $rate = $this->exchange_rate;
@@ -932,8 +1066,8 @@ class QuoteBuilder extends Component
         }
 
         return app(QuoteCalculator::class)->compute([
-            'base_price'           => (float) $variant->base_price,
-            'base_cost'            => (float) $variant->cost,
+            'base_price'           => $variant ? (float) $variant->base_price : 0.0,
+            'base_cost'            => $variant ? (float) $variant->cost : 0.0,
             'variant_currency'     => $variantCcy,
             'exchange_rate'        => $rate,
             'options'              => $optionsPayload,
@@ -959,9 +1093,17 @@ class QuoteBuilder extends Component
 
     public function save()
     {
-        // Variant is always required. Client is required only in 'existing' mode.
-        $rules = ['variant_id' => 'required'];
-        $messages = ['variant_id.required' => 'Please select a boat model and variant.'];
+        // What's required depends on the quote type. Client is required only in
+        // 'existing' mode, whatever the type.
+        $rules = [];
+        $messages = [];
+        if ($this->type === 'boat') {
+            $rules['variant_id'] = 'required';
+            $messages['variant_id.required'] = 'Please select a boat model and variant.';
+        } elseif ($this->type === 'spare_parts') {
+            $rules['model_id'] = 'required';
+            $messages['model_id.required'] = 'Please select a boat model.';
+        }
 
         if ($this->client_mode === 'existing') {
             $rules['client_id'] = 'required';
@@ -977,14 +1119,26 @@ class QuoteBuilder extends Component
 
         $this->validate($rules, $messages);
 
+        if ($this->type === 'engine' && empty($this->selectedEngines)) {
+            $this->addError('type', __('Add at least one engine before saving.'));
+            return;
+        }
+        if ($this->type === 'spare_parts' && empty($this->selectedSpareParts)) {
+            $this->addError('type', __('Add at least one spare part before saving.'));
+            return;
+        }
+
         $companyId = auth()->user()->company_id;
 
         $client  = $this->client_mode === 'existing'
             ? Client::findOrFail($this->client_id)
             : null;
-        $variant = CompanyBoatVariant::findOrFail($this->variant_id);
-        $model   = CompanyBoatModel::findOrFail($variant->company_model_id);
-        $brand   = CompanyBrand::find($model->company_brand_id);
+        // Boat quote: variant drives the model. Spare-parts quote: model only.
+        // Engine quote: neither.
+        $variant = $this->type === 'boat' ? CompanyBoatVariant::findOrFail($this->variant_id) : null;
+        $model   = $variant ? CompanyBoatModel::findOrFail($variant->company_model_id)
+                 : ($this->model_id ? CompanyBoatModel::find($this->model_id) : null);
+        $brand   = $model ? CompanyBrand::find($model->company_brand_id) : null;
 
         // Re-compute totals server-side (never trust client)
         $totals = $this->totals;
@@ -1028,8 +1182,9 @@ class QuoteBuilder extends Component
                 'country'      => null,
                 'is_guest'     => true,
             ],
-            'model_id'         => (string) $model->_id,
-            'model_snapshot'   => [
+            'type'             => $this->type,
+            'model_id'         => $model ? (string) $model->_id : null,
+            'model_snapshot'   => $model ? [
                 'code'   => $model->code,
                 'name'   => $model->name,
                 'brand'  => $brand?->name,
@@ -1037,11 +1192,11 @@ class QuoteBuilder extends Component
                 // Brand portal: the account managing this boat's brand.
                 'brand_account_id' => $brand?->brand_account_id ? (string) $brand->brand_account_id : null,
                 'managed_brand_id' => $brand?->managed_brand_id ? (string) $brand->managed_brand_id : null,
-            ],
+            ] : null,
             ...$this->brandShares($totals, $brand?->brand_account_id ? (string) $brand->brand_account_id : null),
-            'variant_id'       => (string) $variant->_id,
-            'variant_snapshot' => ['name' => $variant->name, 'base_price' => (float) $variant->base_price, 'cost' => (float) $variant->cost, 'currency' => $variant->currency ?? 'EUR'],
-            'included_equipment' => $variant->included_equipment ?? [],
+            'variant_id'       => $variant ? (string) $variant->_id : null,
+            'variant_snapshot' => $variant ? ['name' => $variant->name, 'base_price' => (float) $variant->base_price, 'cost' => (float) $variant->cost, 'currency' => $variant->currency ?? 'EUR'] : null,
+            'included_equipment' => $variant ? ($variant->included_equipment ?? []) : [],
             'options'              => $optionsSnapshot,
             'custom_items'         => $totals['custom_items_rows'],
             'category_discounts'   => $this->category_discounts,

@@ -23,6 +23,15 @@
     // Group options by category for the table
     $optionRows = collect($quote->options ?? [])->groupBy(fn ($o) => $o['category'] ?? __('Options'));
 
+    // Quote type (Phase 2): boat = full flow; engine = engines/accessories,
+    // no boat; spare_parts = a boat model's spare parts, no variant. The PDF
+    // adapts — no base-boat line without a variant, and the header banner names
+    // what the quote is for.
+    $type          = $quote->type ?? 'boat';
+    $isSpareQuote  = $type === 'spare_parts';
+    $isEngineQuote = $type === 'engine';
+    $hasBoat       = ! empty($quote->variant_snapshot);
+
     // The person who actually made the quote signs it; company-level
     // salesperson is the fallback for legacy quotes without a creator. Email
     // and phone follow the same rule (see Quote::creatorEmail()).
@@ -39,9 +48,10 @@
     // categories the dealer typed themselves print exactly as entered.
     $catLabel = function ($category) {
         $c = trim((string) $category);
-        if (strcasecmp($c, 'Engine') === 0)    return __('Engines');
-        if (strcasecmp($c, 'Accessory') === 0) return __('Accessories');
-        if (strcasecmp($c, 'Option') === 0)    return __('Options');
+        if (strcasecmp($c, 'Engine') === 0)      return __('Engines');
+        if (strcasecmp($c, 'Accessory') === 0)   return __('Accessories');
+        if (strcasecmp($c, 'Spare part') === 0)  return __('Spare parts');
+        if (strcasecmp($c, 'Option') === 0)      return __('Options');
         return $c;
     };
 
@@ -202,9 +212,18 @@
     <table>
         <tr>
             <td style="width:66%;">
-                <div class="boat-k">{{ $bBrand ?: __('Boat') }}</div>
-                <div class="boat-name">{{ $bModel ?: $bVariant }}</div>
-                @if ($bVariant && $bVariant !== $bModel) <div class="boat-var">{{ $bVariant }}</div> @endif
+                @if ($hasBoat)
+                    <div class="boat-k">{{ $bBrand ?: __('Boat') }}</div>
+                    <div class="boat-name">{{ $bModel ?: $bVariant }}</div>
+                    @if ($bVariant && $bVariant !== $bModel) <div class="boat-var">{{ $bVariant }}</div> @endif
+                @elseif ($isSpareQuote)
+                    <div class="boat-k">{{ $bBrand ?: __('Boat') }}</div>
+                    <div class="boat-name">{{ $bModel }}</div>
+                    <div class="boat-var">{{ __('Spare parts') }}</div>
+                @else
+                    <div class="boat-k">{{ __('Quotation') }}</div>
+                    <div class="boat-name">{{ __('Engines & equipment') }}</div>
+                @endif
             </td>
             <td class="r" style="width:34%;">
                 <div class="boat-k">{{ $showTtc ? __('Net payable') : __('Total excl. VAT') }}</div>
@@ -246,11 +265,14 @@
 @php
     // [label, rows] in print order.
     $groups = [];
-    $groups[] = [__('Base boat'), [[
-        'name' => $baseLabel, 'desc' => null, 'sub' => false,
-        'disc' => $dBoat > 0 ? __('Discount') . $discSuffix('boat') . ' · −' . $eur($discShown('boat')) : null,
-        'qty' => 1, 'unit' => $withVat($t['base_price_gross'] ?? 0), 'total' => $withVat($t['base_ht'] ?? 0),
-    ]]];
+    // Engine and spare-parts quotes have no boat, so no base-boat line.
+    if ($hasBoat) {
+        $groups[] = [__('Base boat'), [[
+            'name' => $baseLabel, 'desc' => null, 'sub' => false,
+            'disc' => $dBoat > 0 ? __('Discount') . $discSuffix('boat') . ' · −' . $eur($discShown('boat')) : null,
+            'qty' => 1, 'unit' => $withVat($t['base_price_gross'] ?? 0), 'total' => $withVat($t['base_ht'] ?? 0),
+        ]]];
+    }
     foreach ($optionRows as $category => $items) {
         $rows = [];
         foreach ($items as $opt) {
@@ -306,7 +328,7 @@
             <td colspan="4" class="pack">
                 <table class="items">
                     @if ($loop->first)
-                        <tr class="title"><td colspan="4">{{ __('Selected options & services') }}</td></tr>
+                        <tr class="title"><td colspan="4">{{ $isSpareQuote ? __('Spare parts') : ($isEngineQuote ? __('Engines & equipment') : __('Selected options & services')) }}</td></tr>
                         <tr class="cols">
                             <td>{{ __('Description') }}</td>
                             <td class="c-qty">{{ __('Qty') }}</td>

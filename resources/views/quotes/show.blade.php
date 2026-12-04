@@ -299,6 +299,14 @@
         </form>
     </div>
 
+    @php
+        // Quote type (Phase 2): boat = full flow; engine = engines/accessories,
+        // no boat; spare_parts = a boat model's spare parts, no variant.
+        $quoteType  = $quote->type ?? 'boat';
+        $isSpareQt  = $quoteType === 'spare_parts';
+        $isEngineQt = $quoteType === 'engine';
+        $hasBoatQt  = ! empty($quote->variant_snapshot);
+    @endphp
     <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
         {{-- Main column --}}
         <div class="xl:col-span-2 space-y-6">
@@ -327,10 +335,21 @@
                         </p>
                     </div>
                     <div>
-                        <h4 class="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-2">{{ __('Boat') }}</h4>
-                        <p class="font-semibold text-gray-900">{{ $quote->boatLabel() }}</p>
-                        <p class="text-sm text-gray-700">{{ $quote->variant_snapshot['name'] ?? '' }}</p>
-                        <p class="text-sm text-gray-500">{{ $quote->model_snapshot['brand'] ?? '' }}</p>
+                        @if ($isEngineQt)
+                            <h4 class="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-2">{{ __('Quote type') }}</h4>
+                            <p class="font-semibold text-gray-900">{{ __('Engines & equipment') }}</p>
+                            <p class="text-sm text-gray-500">{{ __('No boat on this quote.') }}</p>
+                        @else
+                            <h4 class="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-2 flex items-center gap-2">
+                                {{ __('Boat') }}
+                                @if ($isSpareQt)
+                                    <span class="px-1.5 py-0.5 rounded-full bg-primary-50 text-primary-800 text-[10px] font-bold">{{ __('SPARE PARTS') }}</span>
+                                @endif
+                            </h4>
+                            <p class="font-semibold text-gray-900">{{ $quote->boatLabel() }}</p>
+                            <p class="text-sm text-gray-700">{{ $quote->variant_snapshot['name'] ?? '' }}</p>
+                            <p class="text-sm text-gray-500">{{ $quote->model_snapshot['brand'] ?? '' }}</p>
+                        @endif
                     </div>
                 </div>
             </div>
@@ -354,7 +373,7 @@
             {{-- Options --}}
             @if (! empty($quote->options))
                 <div class="bg-white rounded-2xl border border-gray-200 p-6">
-                    <h4 class="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-3">{{ __('Selected options') }}</h4>
+                    <h4 class="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-3">{{ $isSpareQt ? __('Spare parts') : ($isEngineQt ? __('Engines & equipment') : __('Selected options')) }}</h4>
                     {{-- Scrolls sideways on a narrow screen instead of squeezing the
                          columns, so the page itself never scrolls. --}}
                     <div class="overflow-x-auto">
@@ -374,6 +393,9 @@
                                         {{-- A kit or propeller sits indented under its engine. --}}
                                         <td class="py-2 {{ $isAccessory ? 'pl-5' : '' }}">
                                             <div class="{{ $isAccessory ? 'text-gray-800' : 'font-medium text-gray-900' }}">{{ $opt['label'] ?? '' }}</div>
+                                            @if (! empty($opt['reference']))
+                                                <div class="text-xs text-gray-500">{{ __('Ref') }}: {{ $opt['reference'] }}</div>
+                                            @endif
                                             @if (! empty($opt['brand']))
                                                 <div class="text-xs text-gray-500">{{ $opt['brand'] }}</div>
                                             @endif
@@ -455,7 +477,9 @@
                 </div>
                 @php $t = $quote->totals ?? []; @endphp
                 <dl class="p-5 space-y-2 text-sm">
-                    <div class="flex justify-between"><dt class="text-gray-600">{{ __('Base (HT)') }}</dt><dd class="font-medium">{{ number_format($t['base_ht'] ?? 0, 2, ',', ' ') }} €</dd></div>
+                    @if ($hasBoatQt)
+                        <div class="flex justify-between"><dt class="text-gray-600">{{ __('Base (HT)') }}</dt><dd class="font-medium">{{ number_format($t['base_ht'] ?? 0, 2, ',', ' ') }} €</dd></div>
+                    @endif
                     @php
                         // Engines are option rows in the maths; show them on
                         // their own line so the two read separately, each with
@@ -464,9 +488,12 @@
                         $inEngineBlock = fn ($r) => in_array($r['source'] ?? null, ['engine', 'accessory'], true);
                         // Accessories (GPS, audio…) are a block of their own.
                         $isExtra    = fn ($r) => ($r['source'] ?? null) === 'extra';
+                        // Spare parts (spare-parts quote) — their own block.
+                        $isSpareRow = fn ($r) => ($r['source'] ?? null) === 'spare';
                         $engineRows = collect($t['options_rows'] ?? [])->filter($inEngineBlock);
                         $extraRows  = collect($t['options_rows'] ?? [])->filter($isExtra);
-                        $optionOnly = collect($t['options_rows'] ?? [])->reject($inEngineBlock)->reject($isExtra);
+                        $spareRows  = collect($t['options_rows'] ?? [])->filter($isSpareRow);
+                        $optionOnly = collect($t['options_rows'] ?? [])->reject($inEngineBlock)->reject($isExtra)->reject($isSpareRow);
                         $customRows = collect($t['custom_items_rows'] ?? []);
                         $optGross = $optionOnly->sum('line_gross');
                         $optDisc  = $optGross - $optionOnly->sum('line_after_cat');
@@ -474,19 +501,29 @@
                         $engDisc  = $engGross - $engineRows->sum('line_after_cat');
                         $extGross = $extraRows->sum('line_gross');
                         $extDisc  = $extGross - $extraRows->sum('line_after_cat');
+                        $spGross  = $spareRows->sum('line_gross');
+                        $spDisc   = $spGross - $spareRows->sum('line_after_cat');
                         $custDisc = $customRows->sum('amount') - $customRows->sum('line_after_cat');
                         // Block-level discounts, each shown as its own row below so
                         // the rows add up to the savings figure.
                         $dOptionsBlock = (float) ($t['options_discount_amount'] ?? 0);
                         $dEnginesBlock = (float) ($t['engines_discount_amount'] ?? 0);
                         $totalDiscount = (float) ($t['boat_discount_amount'] ?? 0)
-                            + $optDisc + $engDisc + $extDisc + $custDisc
+                            + $optDisc + $engDisc + $extDisc + $spDisc + $custDisc
                             + $dOptionsBlock + $dEnginesBlock
                             + (float) ($t['global_discount_amount'] ?? 0);
                     @endphp
-                    <div class="flex justify-between"><dt class="text-gray-600">{{ __('Options') }} ({{ $optionOnly->count() }})</dt><dd class="font-medium">{{ number_format($optGross, 2, ',', ' ') }} €</dd></div>
+                    @if ($optionOnly->isNotEmpty() || $hasBoatQt)
+                        <div class="flex justify-between"><dt class="text-gray-600">{{ __('Options') }} ({{ $optionOnly->count() }})</dt><dd class="font-medium">{{ number_format($optGross, 2, ',', ' ') }} €</dd></div>
+                    @endif
                     @if ($optDisc > 0.005)
                         <div class="flex justify-between text-red-600 text-xs"><dt class="ml-4">{{ __('Discounts on options') }}</dt><dd>-{{ number_format($optDisc, 2, ',', ' ') }} €</dd></div>
+                    @endif
+                    @if ($spareRows->isNotEmpty())
+                        <div class="flex justify-between"><dt class="text-gray-600">{{ __('Spare parts') }} ({{ (int) $spareRows->sum('quantity') }})</dt><dd class="font-medium">{{ number_format($spGross, 2, ',', ' ') }} €</dd></div>
+                        @if ($spDisc > 0.005)
+                            <div class="flex justify-between text-red-600 text-xs"><dt class="ml-4">{{ __('Discounts on spare parts') }}</dt><dd>-{{ number_format($spDisc, 2, ',', ' ') }} €</dd></div>
+                        @endif
                     @endif
                     @if ($dOptionsBlock > 0.005)
                         <div class="flex justify-between text-red-600 text-xs"><dt class="ml-4">{{ __('Options discount') }}</dt><dd>-{{ number_format($dOptionsBlock, 2, ',', ' ') }} €</dd></div>
@@ -506,7 +543,9 @@
                             <div class="flex justify-between text-red-600 text-xs"><dt class="ml-4">{{ __('Discounts on accessories') }}</dt><dd>-{{ number_format($extDisc, 2, ',', ' ') }} €</dd></div>
                         @endif
                     @endif
-                    <div class="flex justify-between"><dt class="text-gray-600">{{ __('Custom (HT)') }}</dt><dd class="font-medium">{{ number_format($t['custom_items_ht'] ?? 0, 2, ',', ' ') }} €</dd></div>
+                    @if ($customRows->isNotEmpty() || $hasBoatQt)
+                        <div class="flex justify-between"><dt class="text-gray-600">{{ __('Custom (HT)') }}</dt><dd class="font-medium">{{ number_format($t['custom_items_ht'] ?? 0, 2, ',', ' ') }} €</dd></div>
+                    @endif
                     @if (($t['global_discount_amount'] ?? 0) > 0)
                         <div class="flex justify-between text-red-600"><dt>{{ __('Global discount') }}</dt><dd class="font-medium">-{{ number_format($t['global_discount_amount'], 2, ',', ' ') }} €</dd></div>
                     @endif
