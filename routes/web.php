@@ -184,6 +184,11 @@ Route::middleware(['auth', 'verified', 'maintenance', 'brand.contain', 'managed.
         Route::get('/models/{modelId}/options/export',     [CatalogueController::class, 'optionsExportForBoat'])->name('options.export-for-boat');
         Route::post('/models/{modelId}/options/import-file', [CatalogueController::class, 'importOptionsForBoat'])->name('options.import-for-boat');
 
+        // Per-boat spare parts import / export (button in the Spare parts tab).
+        Route::get('/models/{modelId}/spare-parts/template',    [CatalogueController::class, 'sparePartsTemplateForBoat'])->name('spare-parts.template-for-boat');
+        Route::get('/models/{modelId}/spare-parts/export',      [CatalogueController::class, 'sparePartsExportForBoat'])->name('spare-parts.export-for-boat');
+        Route::post('/models/{modelId}/spare-parts/import-file', [CatalogueController::class, 'importSparePartsForBoat'])->name('spare-parts.import-for-boat');
+
         // Boat-less variants for the Add-boat screen (no boat id yet): parse a
         // file into rows the create form pre-fills, and a generic template.
         Route::get('/options/template',     [CatalogueController::class, 'optionsTemplate'])->name('options.template');

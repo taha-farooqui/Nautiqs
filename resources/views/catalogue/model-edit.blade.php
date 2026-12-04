@@ -362,7 +362,7 @@
          option). Faster for tweaking a single price without re-saving
          the whole boat.
          ════════════════════════════════════════════════════════════════ --}}
-    <div x-data="{ tab: (new URLSearchParams(window.location.search)).get('tab') || 'boat', importOpen: false }">
+    <div x-data="{ tab: (new URLSearchParams(window.location.search)).get('tab') || 'boat', importOpen: false, spImportOpen: false }">
         <div class="mb-4 border-b border-gray-200 flex items-center gap-1 overflow-x-auto">
             <button type="button" @click="tab = 'boat'"
                 :class="tab === 'boat' ? 'border-primary-800 text-primary-900' : 'border-transparent text-gray-500 hover:text-gray-900'"
@@ -378,6 +378,11 @@
                 :class="tab === 'options' ? 'border-primary-800 text-primary-900' : 'border-transparent text-gray-500 hover:text-gray-900'"
                 class="px-4 py-2.5 text-sm font-semibold border-b-2 transition whitespace-nowrap">
                 <i class="ri-add-circle-line"></i> {{ __('Options') }} <span class="text-xs text-gray-400">({{ $options->count() }})</span>
+            </button>
+            <button type="button" @click="tab = 'spare-parts'"
+                :class="tab === 'spare-parts' ? 'border-primary-800 text-primary-900' : 'border-transparent text-gray-500 hover:text-gray-900'"
+                class="px-4 py-2.5 text-sm font-semibold border-b-2 transition whitespace-nowrap">
+                <i class="ri-tools-fill"></i> {{ __('Spare parts') }} <span class="text-xs text-gray-400">({{ $spareParts->count() }})</span>
             </button>
         </div>
 
@@ -827,6 +832,137 @@
                         class="text-sm font-medium text-primary-800 hover:underline mt-1">
                         <i class="ri-add-line"></i> {{ __('Add custom option') }}
                     </button>
+            </div>
+        </section>
+
+        {{-- Spare parts tab — after-sales replacement parts for this model. --}}
+        <section x-show="tab === 'spare-parts'" x-cloak class="space-y-4">
+            <div class="flex items-center justify-end gap-2">
+                <a href="{{ route('catalogue.spare-parts.export-for-boat', $model->_id) }}"
+                    class="inline-flex items-center gap-1 px-3 py-2 text-sm font-medium bg-white hover:bg-gray-50 text-gray-800 border border-gray-300 rounded-lg">
+                    <i class="ri-download-2-line"></i> {{ __('Export spare parts') }}
+                </a>
+                <button type="button" @click="spImportOpen = true"
+                    class="inline-flex items-center gap-1 px-3 py-2 text-sm font-medium bg-white hover:bg-gray-50 text-gray-800 border border-gray-300 rounded-lg">
+                    <i class="ri-upload-2-line"></i> {{ __('Import spare parts') }}
+                </button>
+            </div>
+
+            {{-- Import modal — its own form, posted straight to the server. --}}
+            <template x-teleport="body">
+            <div x-show="spImportOpen" x-cloak x-transition.opacity @keydown.escape.window="spImportOpen = false"
+                class="fixed inset-0 z-50 bg-gray-900/70 flex items-center justify-center p-4">
+                <div @click.outside="spImportOpen = false" class="bg-white rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl">
+                    <div class="px-5 py-4 border-b border-gray-100 flex items-center gap-3">
+                        <span class="w-9 h-9 rounded-lg bg-primary-50 text-primary-800 flex items-center justify-center shrink-0"><i class="ri-upload-2-line"></i></span>
+                        <div class="flex-1 min-w-0">
+                            <h3 class="font-semibold text-gray-900">{{ __('Import spare parts') }}</h3>
+                            <p class="text-xs text-gray-500 truncate">{{ $model->name }}</p>
+                        </div>
+                        <button type="button" @click="spImportOpen = false" class="w-8 h-8 inline-flex items-center justify-center text-gray-500 hover:bg-gray-100 rounded-lg"><i class="ri-close-line text-xl"></i></button>
+                    </div>
+                    <div class="p-5 space-y-4">
+                        <div class="rounded-lg border border-primary-200 bg-primary-50/40 px-4 py-3">
+                            <p class="text-sm font-semibold text-primary-900 mb-1"><i class="ri-information-line"></i> {{ __('Need a template?') }}</p>
+                            <p class="text-xs text-gray-700 mb-2">{{ __('Columns: REFERENCE, DESIGNATION, CATEGORIE, PRIX ACHAT HT, PRIX VENTE HT, TVA, DEVISE. Rows matching a reference are updated.') }}</p>
+                            <a href="{{ route('catalogue.spare-parts.template-for-boat', $model->_id) }}"
+                                class="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-white border border-primary-200 hover:bg-primary-50 text-primary-800 rounded-lg">
+                                <i class="ri-download-2-line"></i> {{ __('Download template (XLSX)') }}
+                            </a>
+                        </div>
+                        <form method="POST" action="{{ route('catalogue.spare-parts.import-for-boat', $model->_id) }}" enctype="multipart/form-data"
+                            class="space-y-3" x-data="{ submitting: false }" @submit="submitting = true">
+                            @csrf
+                            <input type="file" name="file" required accept=".csv,.xlsx,.xlsm,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+                                class="w-full text-sm file:mr-3 file:px-3 file:py-1.5 file:rounded-lg file:border-0 file:bg-primary-50 file:text-primary-800 file:font-semibold hover:file:bg-primary-100" />
+                            <p class="text-xs text-gray-500">{{ __('CSV or XLSX. Max 10 MB. Up to 5000 rows.') }}</p>
+                            <x-input-error :messages="$errors->get('file')" class="mt-1" />
+                            <div class="flex items-center justify-end gap-2 pt-2">
+                                <button type="button" @click="spImportOpen = false" class="px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 rounded-lg">{{ __('Cancel') }}</button>
+                                <button type="submit" :disabled="submitting" class="inline-flex items-center gap-1 px-4 py-2 text-sm font-semibold bg-primary-800 hover:bg-primary-900 text-white rounded-lg disabled:opacity-50">
+                                    <span x-show="!submitting"><i class="ri-upload-2-line"></i> {{ __('Import') }}</span>
+                                    <span x-show="submitting" x-cloak><i class="ri-loader-4-line animate-spin"></i> {{ __('Importing…') }}</span>
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+            </template>
+
+            @php
+                $initialSpareParts = $spareParts->map(fn ($s) => [
+                    'id'        => (string) $s->_id,
+                    'reference' => $s->reference ?? '',
+                    'label'     => $s->label,
+                    'category'  => $s->category ?? '',
+                    'price'     => (float) $s->price,
+                    'cost'      => (float) ($s->cost ?? 0),
+                    'cost_mode' => $s->cost_mode ?? 'amount',
+                    'cost_pct'  => $s->cost_pct !== null ? (float) $s->cost_pct : '',
+                    'currency'  => $s->currency ?? 'EUR',
+                ])->values();
+                $spareCategories = $spareParts->pluck('category')->map(fn ($c) => trim((string) $c))->filter()->unique()->values();
+            @endphp
+            <datalist id="sp-categories">@foreach ($spareCategories as $c)<option value="{{ $c }}">@endforeach</datalist>
+
+            <div class="bg-white rounded-2xl border border-gray-200 p-6" x-data="sparePartsBulk(@js($initialSpareParts))">
+                <h2 class="text-base font-semibold text-gray-900 mb-1">{{ __('Spare parts') }}</h2>
+                <p class="text-xs text-gray-500 mb-4">{{ __('Replacement parts for this model. They appear in a spare-parts quote. Everything is saved together with the Save button at the bottom.') }}</p>
+
+                <template x-for="(s, i) in parts" :key="s._k">
+                    <div class="border border-gray-200 rounded-lg p-3 mb-2">
+                        <input type="hidden" :name="`spare_parts[${i}][id]`" :value="s.id" />
+                        <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                            <div class="md:col-span-2">
+                                <label class="block text-xs font-medium text-gray-700 mb-1">{{ __('Reference') }}</label>
+                                <input type="text" :name="`spare_parts[${i}][reference]`" x-model="s.reference" placeholder="{{ __('part no.') }}"
+                                    class="w-full rounded-lg border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800" />
+                            </div>
+                            <div class="md:col-span-4">
+                                <label class="block text-xs font-medium text-gray-700 mb-1">{{ __('Name') }} *</label>
+                                <input type="text" :name="`spare_parts[${i}][label]`" x-model="s.label" required
+                                    class="w-full rounded-lg border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800" />
+                            </div>
+                            <div class="md:col-span-2">
+                                <label class="block text-xs font-medium text-gray-700 mb-1">{{ __('Category') }}</label>
+                                <input type="text" :name="`spare_parts[${i}][category]`" x-model="s.category" list="sp-categories"
+                                    class="w-full rounded-lg border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800" />
+                            </div>
+                            <div class="md:col-span-2">
+                                <label class="block text-xs font-medium text-gray-700 mb-1">{{ __('Public HT') }} *</label>
+                                <input type="number" step="0.01" :name="`spare_parts[${i}][price]`" x-model="s.price" required
+                                    class="w-full rounded-lg border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800" />
+                            </div>
+                            <div class="md:col-span-2">
+                                <label class="block text-xs font-medium text-gray-700 mb-1">{{ __('Currency') }}</label>
+                                <select :name="`spare_parts[${i}][currency]`" x-model="s.currency"
+                                    class="w-full rounded-lg border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800">
+                                    <option value="EUR">EUR</option>
+                                    <option value="USD">USD</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="mt-2 flex items-end gap-3">
+                            <div class="w-full max-w-[220px]">
+                                <label class="block text-xs font-medium text-gray-700 mb-1">{{ __('Cost') }}</label>
+                                <x-catalogue.cost-field row="s" index="i" price="price" prefix="spare_parts" />
+                            </div>
+                            <button type="button" @click="removePart(i)" title="{{ __('Remove') }}"
+                                class="ml-auto inline-flex items-center justify-center px-3 py-2 text-xs font-medium bg-red-50 hover:bg-red-100 text-red-700 rounded-lg">
+                                <i class="ri-delete-bin-line"></i>
+                            </button>
+                        </div>
+                    </div>
+                </template>
+
+                <template x-if="parts.length === 0">
+                    <p class="text-sm text-gray-500 italic mb-3">{{ __('No spare parts yet — import a list or add one below.') }}</p>
+                </template>
+
+                <button type="button" @click="addPart()" class="text-sm font-medium text-primary-800 hover:underline mt-1">
+                    <i class="ri-add-line"></i> {{ __('Add spare part') }}
+                </button>
             </div>
         </section>
 
@@ -1307,6 +1443,33 @@
                     const ks = Array.from(this.$refs.optionsList.querySelectorAll('[data-k]')).map(el => el.dataset.k);
                     const byK = Object.fromEntries(this.options.map(o => [String(o._k), o]));
                     this.options = ks.map(kk => byK[kk]).filter(Boolean);
+                },
+            };
+        }
+        // Edit-mode Spare parts tab — one Alpine array saved with the boat.
+        function sparePartsBulk(initial) {
+            let k = 1;
+            return {
+                parts: (initial || []).map(s => ({
+                    _k: k++,
+                    id: s.id || '',
+                    reference: s.reference ?? '',
+                    label: s.label ?? '',
+                    category: s.category ?? '',
+                    price: s.price ?? '',
+                    cost: s.cost ?? '',
+                    cost_mode: s.cost_mode || 'amount',
+                    cost_pct: s.cost_pct ?? '',
+                    currency: s.currency || 'EUR',
+                })),
+                addPart() {
+                    this.parts.push({ _k: k++, id: '', reference: '', label: '', category: '', price: '', cost: '', cost_mode: 'amount', cost_pct: '', currency: 'EUR' });
+                },
+                removePart(i) { this.parts.splice(i, 1); },
+                costPreview(r) {
+                    const p = parseFloat(r.base_price) || parseFloat(r.price) || 0;
+                    const pct = parseFloat(r.cost_pct) || 0;
+                    return (p * (1 - pct / 100)).toFixed(2);
                 },
             };
         }

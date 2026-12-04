@@ -428,8 +428,9 @@ class CatalogueController extends Controller
         $brands   = CompanyBrand::where('is_active', true)->where('company_id', auth()->user()->company_id)->orderBy('name')->get()
             ->filter(fn ($b) => ! $b->managed_brand_id
                 && ! \App\Services\Brand\ClaimedBrands::isClaimed($b->name, \App\Models\BrandAccount::KIND_BOAT))->values();
-        $variants = collect();
-        $options  = collect();
+        $variants   = collect();
+        $options    = collect();
+        $spareParts = collect();
 
         $libraryEquipment = \App\Models\GlobalEquipment::where('is_active', true)
             ->orderBy('category')->orderBy('label')->get()
@@ -449,7 +450,7 @@ class CatalogueController extends Controller
         ]);
 
         return view('catalogue.model-edit', compact(
-            'model', 'brands', 'variants', 'options',
+            'model', 'brands', 'variants', 'options', 'spareParts',
             'libraryEquipment', 'libraryOptions', 'libraryEngines'
         ));
     }
@@ -595,6 +596,7 @@ class CatalogueController extends Controller
         $brands   = CompanyBrand::where('is_active', true)->where('company_id', auth()->user()->company_id)->orderBy('name')->get();
         $variants = CompanyBoatVariant::where('company_model_id', $modelId)->where('is_archived', false)->get();
         $options  = CompanyOption::where('company_model_id', $modelId)->where('is_archived', false)->orderBy('position')->get();
+        $spareParts = \App\Models\CompanySparePart::where('company_model_id', $modelId)->where('is_archived', false)->orderBy('position')->get();
 
         // Global library merged into the editor for one-click picking.
         $libraryEquipment = \App\Models\GlobalEquipment::where('is_active', true)
@@ -608,7 +610,7 @@ class CatalogueController extends Controller
             ->orderBy('brand')->orderBy('code')->get();
 
         return view('catalogue.model-edit', compact(
-            'model', 'brands', 'variants', 'options',
+            'model', 'brands', 'variants', 'options', 'spareParts',
             'libraryEquipment', 'libraryOptions', 'libraryEngines'
         ));
     }
@@ -972,6 +974,106 @@ class CatalogueController extends Controller
     }
 
     /**
+     * Upsert the spare-part rows for a model and delete any of the model's
+     * parts no longer present. Spare parts are dealer-private, so a removed
+     * row is hard-deleted. Shares resolveCost() with options for the € | %
+     * purchase price.
+     */
+    private function syncSparePartRows(string $modelId, array $rows): void
+    {
+        $companyId = auth()->user()->company_id;
+        $keptIds   = [];
+
+        foreach ($rows as $i => $row) {
+            $priceIn = round((float) $row['price'], 2);
+            $c       = $this->resolveCost($row, $priceIn);
+            $payload = [
+                'reference' => trim((string) ($row['reference'] ?? '')) ?: null,
+                'label'     => trim((string) $row['label']),
+                'category'  => trim((string) ($row['category'] ?? '')) ?: null,
+                'price'     => $priceIn,
+                'cost'      => $c['cost'],
+                'cost_mode' => $c['cost_mode'],
+                'cost_pct'  => $c['cost_pct'],
+                'currency'  => $row['currency'] ?? 'EUR',
+                'position'  => $i,
+            ];
+
+            $existing = ! empty($row['id'])
+                ? \App\Models\CompanySparePart::where('_id', $row['id'])->where('company_model_id', $modelId)->first()
+                : null;
+
+            if ($existing) {
+                $existing->update($payload);
+                $keptIds[] = (string) $existing->_id;
+            } else {
+                $created = \App\Models\CompanySparePart::create($payload + [
+                    'company_id' => $companyId, 'company_model_id' => $modelId, 'is_archived' => false,
+                ]);
+                $keptIds[] = (string) $created->_id;
+            }
+        }
+
+        foreach (\App\Models\CompanySparePart::where('company_model_id', $modelId)->whereNotIn('_id', $keptIds)->get() as $orphan) {
+            $orphan->delete();
+        }
+    }
+
+    /* --------------------------------------- Spare parts import / export */
+
+    private const SPARE_HEADERS = ['REFERENCE', 'DESIGNATION', 'CATEGORIE', 'PRIX ACHAT HT', 'PRIX VENTE HT', 'TVA', 'DEVISE'];
+    private const SPARE_WIDTHS  = [20, 40, 20, 16, 16, 8, 10];
+
+    public function sparePartsTemplateForBoat(string $modelId)
+    {
+        CompanyBoatModel::findOrFail($modelId);
+
+        return $this->downloadSpareParts([
+            ['REF-001', 'Hélice inox 3 pales', 'Propulsion', 180, 290, 20, 'EUR'],
+            ['REF-002', 'Filtre à carburant', 'Moteur', 12, 24, 20, 'EUR'],
+        ], 'nautiqs-pieces-detachees-modele.xlsx');
+    }
+
+    public function sparePartsExportForBoat(string $modelId)
+    {
+        CompanyBoatModel::findOrFail($modelId);
+
+        $rows = \App\Models\CompanySparePart::where('company_model_id', $modelId)->where('is_archived', '!=', true)
+            ->orderBy('position')->get()->map(fn ($s) => [
+                (string) ($s->reference ?? ''), (string) $s->label, (string) ($s->category ?? ''),
+                $s->cost !== null ? round((float) $s->cost, 2) : '', round((float) $s->price, 2),
+                $s->vat_rate !== null ? (float) $s->vat_rate : 20, $s->currency ?: 'EUR',
+            ])->all();
+
+        return $this->downloadSpareParts($rows, 'nautiqs-pieces-detachees-' . now()->format('Y-m-d') . '.xlsx');
+    }
+
+    private function downloadSpareParts(array $rows, string $filename)
+    {
+        $path = \App\Services\Xlsx::write(['Pieces' => [
+            'headers' => self::SPARE_HEADERS, 'rows' => $rows, 'widths' => self::SPARE_WIDTHS,
+        ]], 'nautiqs-spare-');
+
+        return response()->download($path, $filename, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend(true);
+    }
+
+    public function importSparePartsForBoat(string $modelId, Request $request, \App\Services\SparePartImporter $importer)
+    {
+        $model = CompanyBoatModel::findOrFail($modelId);
+        $request->validate(['file' => 'required|file|max:10240']);
+        $company = auth()->user()->company;
+        $result  = $importer->import($request->file('file'), (string) auth()->user()->company_id, $modelId, (float) ($company->default_vat_rate ?? 20));
+
+        return redirect()->route('catalogue.models.edit', [$model->_id, 'tab' => 'spare-parts'])
+            ->with('status', __('Import done: :created created, :updated updated, :errors errors.', [
+                'created' => $result['created'], 'updated' => $result['updated'], 'errors' => count($result['errors']),
+            ]))
+            ->with('import_result', $result);
+    }
+
+    /**
      * Unified save from the boat editor: persists the boat fields, versions,
      * and options in ONE request so the dealer can't lose work by switching
      * tabs. Redirects back to the tab they saved from.
@@ -1010,7 +1112,18 @@ class CatalogueController extends Controller
             'options.*.cost_mode'    => 'nullable|in:amount,pct',
             'options.*.cost_pct'     => 'nullable|numeric|min:0|max:100',
             'options.*.currency'     => 'nullable|in:EUR,USD',
-            'active_tab'             => 'nullable|in:boat,versions,options',
+            // Spare parts
+            'spare_parts'                => 'nullable|array',
+            'spare_parts.*.id'           => 'nullable|string',
+            'spare_parts.*.reference'    => 'nullable|string|max:120',
+            'spare_parts.*.label'        => 'required|string|max:300',
+            'spare_parts.*.category'     => 'nullable|string|max:120',
+            'spare_parts.*.price'        => 'required|numeric',
+            'spare_parts.*.cost'         => 'nullable|numeric',
+            'spare_parts.*.cost_mode'    => 'nullable|in:amount,pct',
+            'spare_parts.*.cost_pct'     => 'nullable|numeric|min:0|max:100',
+            'spare_parts.*.currency'     => 'nullable|in:EUR,USD',
+            'active_tab'             => 'nullable|in:boat,versions,options,spare-parts',
         ]);
 
         // Boat fields
@@ -1030,9 +1143,10 @@ class CatalogueController extends Controller
         }
         $model->update($boat);
 
-        // Versions + options
+        // Versions + options + spare parts
         $this->syncVariantRows($modelId, $data['versions'] ?? []);
         $this->syncOptionRows($modelId, $data['options'] ?? []);
+        $this->syncSparePartRows($modelId, $data['spare_parts'] ?? []);
 
         return redirect()
             ->route('catalogue.models.edit', [$model->_id, 'tab' => $data['active_tab'] ?? 'boat'])
