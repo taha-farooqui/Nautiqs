@@ -54,4 +54,9 @@ class BrandModel extends Model
     {
         return $this->hasMany(BrandOption::class, 'brand_model_id');
     }
+
+    public function spareParts()
+    {
+        return $this->hasMany(BrandSparePart::class, 'brand_model_id');
+    }
 }

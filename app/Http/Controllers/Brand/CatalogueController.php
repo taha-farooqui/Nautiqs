@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\BrandAccess;
 use App\Models\BrandModel;
 use App\Models\BrandOption;
+use App\Models\BrandSparePart;
 use App\Models\BrandVariant;
 use App\Models\ManagedBrand;
 use App\Services\Brand\BrandPricing;
@@ -57,7 +58,7 @@ class CatalogueController extends Controller
 
         return view('brand.catalogue.edit', [
             'account' => $account, 'brands' => $brands, 'brand' => $brand, 'model' => null,
-            'versions' => [], 'options' => [], 'levels' => $this->levelInfo($account, $brand),
+            'versions' => [], 'options' => [], 'spareParts' => [], 'levels' => $this->levelInfo($account, $brand),
         ]);
     }
 
@@ -95,10 +96,17 @@ class CatalogueController extends Controller
                 'price' => $o->price, 'vat_rate' => $o->vat_rate ?? 20, 'currency' => $o->currency ?: 'EUR',
                 'levels' => array_map(fn ($p) => $p === null ? '' : $p, $this->levelsOf($o)),
             ])->values()->all();
+        $spareParts = BrandSparePart::where('brand_model_id', $id)->where('is_archived', '!=', true)
+            ->orderBy('position')->get()->map(fn ($s) => [
+                'id' => (string) $s->_id, 'reference' => $s->reference, 'category' => $s->category, 'label' => $s->label,
+                'price' => $s->price, 'vat_rate' => $s->vat_rate ?? 20, 'currency' => $s->currency ?: 'EUR',
+                'levels' => array_map(fn ($p) => $p === null ? '' : $p, $this->levelsOf($s)),
+            ])->values()->all();
 
         return view('brand.catalogue.edit', [
             'account' => $account, 'brands' => ManagedBrand::orderBy('position')->orderBy('name')->get(), 'brand' => $brand,
-            'model' => $model, 'versions' => $versions, 'options' => $options, 'levels' => $this->levelInfo($account, $brand),
+            'model' => $model, 'versions' => $versions, 'options' => $options, 'spareParts' => $spareParts,
+            'levels' => $this->levelInfo($account, $brand),
         ]);
     }
 
@@ -154,6 +162,17 @@ class CatalogueController extends Controller
             'options.*.currency'    => 'nullable|in:EUR,USD',
             'options.*.levels'      => 'nullable|array',
             'options.*.levels.*'    => 'nullable|numeric|min:0',
+
+            'spare_parts'               => 'nullable|array',
+            'spare_parts.*.id'          => 'nullable|string',
+            'spare_parts.*.reference'   => 'nullable|string|max:120',
+            'spare_parts.*.category'    => 'nullable|string|max:120',
+            'spare_parts.*.label'       => 'required|string|max:300',
+            'spare_parts.*.price'       => 'required|numeric',
+            'spare_parts.*.vat_rate'    => 'nullable|numeric|min:0|max:100',
+            'spare_parts.*.currency'    => 'nullable|in:EUR,USD',
+            'spare_parts.*.levels'      => 'nullable|array',
+            'spare_parts.*.levels.*'    => 'nullable|numeric|min:0',
         ]);
     }
 
@@ -216,6 +235,29 @@ class CatalogueController extends Controller
         foreach (BrandOption::where('brand_model_id', $modelId)->get() as $o) {
             if (! in_array((string) $o->_id, $keep, true) && ! $o->is_archived) $o->update(['is_archived' => true]);
         }
+
+        $keep = [];
+        foreach (array_values($data['spare_parts'] ?? []) as $i => $row) {
+            $fields = [
+                'reference' => trim((string) ($row['reference'] ?? '')) ?: null,
+                'category'  => trim((string) ($row['category'] ?? '')) ?: null,
+                'label'     => trim($row['label']), 'price' => round((float) $row['price'], 2),
+                'vat_rate'  => isset($row['vat_rate']) && $row['vat_rate'] !== '' ? (float) $row['vat_rate'] : 20,
+                'currency'  => ($row['currency'] ?? null) ?: $defaultCurrency,
+                'level_prices' => BrandSparePart::cleanLevelPrices($row['levels'] ?? [], $levels),
+                'position'  => $i, 'is_archived' => false,
+            ];
+            $existing = ! empty($row['id']) ? BrandSparePart::where('brand_model_id', $modelId)->where('_id', $row['id'])->first() : null;
+            if ($existing) {
+                $existing->update($fields);
+            } else {
+                $existing = BrandSparePart::create($fields + $base);
+            }
+            $keep[] = (string) $existing->_id;
+        }
+        foreach (BrandSparePart::where('brand_model_id', $modelId)->get() as $s) {
+            if (! in_array((string) $s->_id, $keep, true) && ! $s->is_archived) $s->update(['is_archived' => true]);
+        }
     }
 
     private function levelsOf($item): array
@@ -231,8 +273,11 @@ class CatalogueController extends Controller
         $pricing = new BrandPricing($account);
         $out = [];
         foreach ($account->levelsResolved() as $n => $lvl) {
+            $optionsPct = $pricing->percent('options', $n, $brand);
+            // Spare parts share the "options" discount category — no separate
+            // level screen column — so their placeholder uses the same %.
             $out[] = ['n' => $n, 'name' => $lvl['name'],
-                'versions' => $pricing->percent('versions', $n, $brand), 'options' => $pricing->percent('options', $n, $brand)];
+                'versions' => $pricing->percent('versions', $n, $brand), 'options' => $optionsPct, 'spare_parts' => $optionsPct];
         }
         return $out;
     }

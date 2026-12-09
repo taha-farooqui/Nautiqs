@@ -37,15 +37,23 @@ class CompanySparePart extends Model
         'currency',    // EUR | USD
         'position',
         'is_archived',
+
+        // Brand-managed copies (set by BrandSync). Null on dealer-created parts.
+        'brand_spare_part_id', // BrandSparePart this copy follows (brand-managed)
+        'brand_account_id',    // the brand account that manages it
+        'company_brand_id',    // the dealer's CompanyBrand this part sits under
+        'source',              // null (dealer) | 'brand' (managed)
+        'cost_override',       // true: the dealer typed a special purchase price
     ];
 
     protected $casts = [
-        'price'       => 'float',
-        'cost'        => 'float',
-        'cost_pct'    => 'float',
-        'vat_rate'    => 'float',
-        'position'    => 'integer',
-        'is_archived' => 'boolean',
+        'price'         => 'float',
+        'cost'          => 'float',
+        'cost_pct'      => 'float',
+        'vat_rate'      => 'float',
+        'position'      => 'integer',
+        'is_archived'   => 'boolean',
+        'cost_override' => 'boolean',
     ];
 
     public function model()

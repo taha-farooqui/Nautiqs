@@ -11,7 +11,7 @@
 
     {{-- novalidate: fields on a hidden tab cannot show the browser's bubble; the server validates. --}}
     <form method="POST" action="{{ $model ? route('brand.catalogue.update', $model->_id) : route('brand.catalogue.store') }}" novalidate
-        x-data="brandModelEditor(@js($versions), @js($options), @js($levels), @js($account->isExactPricing()))">
+        x-data="brandModelEditor(@js($versions), @js($options), @js($spareParts), @js($levels), @js($account->isExactPricing()))">
         @csrf
         @if ($model) @method('PATCH') @endif
 
@@ -23,6 +23,8 @@
                 class="px-4 py-2.5 text-sm font-semibold border-b-2 transition whitespace-nowrap"><i class="ri-list-check-2"></i> {{ __('Versions') }} <span class="text-xs text-gray-400" x-text="'(' + versions.length + ')'"></span></button>
             <button type="button" @click="tab = 'options'" :class="tab === 'options' ? 'border-primary-800 text-primary-900' : 'border-transparent text-gray-500 hover:text-gray-900'"
                 class="px-4 py-2.5 text-sm font-semibold border-b-2 transition whitespace-nowrap"><i class="ri-add-circle-line"></i> {{ __('Options') }} <span class="text-xs text-gray-400" x-text="'(' + options.length + ')'"></span></button>
+            <button type="button" @click="tab = 'spare-parts'" :class="tab === 'spare-parts' ? 'border-primary-800 text-primary-900' : 'border-transparent text-gray-500 hover:text-gray-900'"
+                class="px-4 py-2.5 text-sm font-semibold border-b-2 transition whitespace-nowrap"><i class="ri-tools-line"></i> {{ __('Spare parts') }} <span class="text-xs text-gray-400" x-text="'(' + spares.length + ')'"></span></button>
         </div>
 
         {{-- Boat --}}
@@ -241,6 +243,79 @@
             </div>
         </section>
 
+        {{-- Spare parts --}}
+        <section x-show="tab === 'spare-parts'" x-cloak class="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+            <div class="px-5 py-4">
+                <h2 class="text-base font-semibold text-gray-900">{{ __('Spare parts') }}</h2>
+                <p class="text-xs text-gray-500">{{ __('After-sales replacement parts for this boat. Your dealers can put these on a spare-parts quote. The purchase price uses your Options levels.') }}</p>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm" :style="`min-width: ${820 + levels.length * 110}px`">
+                    <thead class="bg-gray-50 text-left text-xs uppercase text-gray-500 tracking-wide">
+                        <tr>
+                            <th class="px-4 py-2.5 w-36">{{ __('Reference') }}</th>
+                            <th class="px-3 py-2.5 w-32">{{ __('Category') }}</th>
+                            <th class="px-3 py-2.5">{{ __('Part') }}</th>
+                            <th class="px-3 py-2.5 text-right w-28">{{ __('Public HT') }}</th>
+                            <th class="px-3 py-2.5 w-24">{{ __('Currency') }}</th>
+                            <th class="px-3 py-2.5 text-right w-20">{{ __('VAT') }}</th>
+                            <template x-for="lv in levels" :key="lv.n">
+                                <th class="px-2 py-2.5 text-right w-28"><span x-text="lv.name"></span> <span class="normal-case font-normal" x-text="hint(lv.spare_parts)"></span></th>
+                            </template>
+                            <th class="w-10"></th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100">
+                        <template x-for="(s, i) in spares" :key="s.key">
+                            <tr class="align-top">
+                                <td class="px-4 py-2.5">
+                                    <input type="hidden" :name="`spare_parts[${i}][id]`" :value="s.id">
+                                    <input :name="`spare_parts[${i}][reference]`" x-model="s.reference" maxlength="120" :aria-label="'{{ __('Reference') }}'"
+                                        class="w-full rounded-lg border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800" />
+                                </td>
+                                <td class="px-3 py-2.5">
+                                    <input :name="`spare_parts[${i}][category]`" x-model="s.category" maxlength="120" :aria-label="'{{ __('Category') }}'"
+                                        class="w-full rounded-lg border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800" />
+                                </td>
+                                <td class="px-3 py-2.5">
+                                    <input :name="`spare_parts[${i}][label]`" x-model="s.label" required maxlength="300" :aria-label="'{{ __('Part') }}'"
+                                        class="w-full rounded-lg border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800" />
+                                </td>
+                                <td class="px-3 py-2.5">
+                                    <input type="number" step="0.01" :name="`spare_parts[${i}][price]`" x-model="s.price" required :aria-label="'{{ __('Public price HT') }}'"
+                                        class="w-full text-right rounded-lg border-gray-300 text-sm font-semibold focus:border-primary-800 focus:ring-primary-800" />
+                                </td>
+                                <td class="px-3 py-2.5">
+                                    <select :name="`spare_parts[${i}][currency]`" x-model="s.currency" class="w-full rounded-lg border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800">
+                                        <option value="EUR">EUR</option><option value="USD">USD</option>
+                                    </select>
+                                </td>
+                                <td class="px-3 py-2.5">
+                                    <input type="number" step="0.1" min="0" max="100" :name="`spare_parts[${i}][vat_rate]`" x-model="s.vat_rate" :aria-label="'{{ __('VAT') }}'"
+                                        class="w-full text-right rounded-lg border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800" />
+                                </td>
+                                <template x-for="(lv, li) in levels" :key="lv.n">
+                                    <td class="px-2 py-2.5">
+                                        <input type="number" step="0.01" min="0" :name="`spare_parts[${i}][levels][${li}]`" x-model="s.levels[li]"
+                                            :placeholder="ph(s.price, lv.spare_parts)" :aria-label="lv.name"
+                                            :class="missing(s.levels[li]) ? 'border-amber-300 bg-amber-50' : 'border-gray-300'"
+                                            class="w-full text-right rounded-lg text-sm placeholder:text-gray-400 focus:border-primary-800 focus:ring-primary-800" />
+                                    </td>
+                                </template>
+                                <td class="px-2 py-2.5 text-right">
+                                    <button type="button" @click="spares.splice(i, 1)" class="w-8 h-8 inline-flex items-center justify-center text-gray-400 hover:text-red-600" title="{{ __('Remove') }}"><i class="ri-close-line"></i></button>
+                                </td>
+                            </tr>
+                        </template>
+                    </tbody>
+                </table>
+            </div>
+            <p x-show="spares.length === 0" class="px-5 py-3 text-sm text-gray-500 italic">{{ __('No spare parts yet.') }}</p>
+            <div class="px-5 py-3 border-t border-gray-100">
+                <button type="button" @click="addSpare()" class="text-sm font-semibold text-primary-800 hover:underline"><i class="ri-add-line"></i> {{ __('Add spare part') }}</button>
+            </div>
+        </section>
+
         <div class="sticky bottom-0 z-10 mt-4 bg-primary-900 text-white rounded-xl px-5 py-3 flex flex-wrap items-center justify-between gap-3">
             <span class="text-sm">{{ __('Saving publishes to every connected dealer. Removed rows are archived; quotes already made never change.') }}</span>
             <button class="inline-flex items-center gap-1 px-4 py-2 text-sm font-bold bg-white text-primary-900 rounded-lg hover:bg-primary-50 shrink-0">
@@ -251,7 +326,7 @@
 
     @push('scripts')
     <script>
-        function brandModelEditor(versions, options, levels, exact) {
+        function brandModelEditor(versions, options, spareParts, levels, exact) {
             let k = 0;
             const n = levels.length;
             const lv = r => { const a = Array.isArray(r) ? r.slice(0, n) : []; while (a.length < n) a.push(''); return a; };
@@ -262,6 +337,7 @@
                 levels, exact,
                 versions: versions.map(v => ({ ...v, key: k++, levels: lv(v.levels), equipment: Array.isArray(v.equipment) ? v.equipment : [] })),
                 options: options.map(o => ({ ...o, key: k++, currency: o.currency || defCur, levels: lv(o.levels) })),
+                spares: spareParts.map(s => ({ ...s, key: k++, currency: s.currency || defCur, levels: lv(s.levels) })),
                 modal: { open: false, index: null, list: [], paste: '' },
 
                 // Exact-price mode: no % estimate; an empty level box is a price still to fill in.
@@ -272,6 +348,7 @@
 
                 addVersion() { this.versions.push({ key: k++, id: '', name: '', price: '', currency: defCur, levels: blank(), equipment: [] }); },
                 addOption() { this.options.push({ key: k++, id: '', category: '', label: '', description: '', price: '', currency: defCur, vat_rate: 20, levels: blank() }); },
+                addSpare() { this.spares.push({ key: k++, id: '', reference: '', category: '', label: '', price: '', currency: defCur, vat_rate: 20, levels: blank() }); },
 
                 openModal(i) {
                     this.modal = { open: true, index: i, paste: '', list: this.versions[i].equipment.map(label => ({ label, checked: true })) };

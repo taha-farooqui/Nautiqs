@@ -1014,7 +1014,10 @@ class CatalogueController extends Controller
             }
         }
 
-        foreach (\App\Models\CompanySparePart::where('company_model_id', $modelId)->whereNotIn('_id', $keptIds)->get() as $orphan) {
+        // Only the dealer's own parts are removed here — brand-managed ones
+        // (brand_spare_part_id set) are owned by the brand and edited only via
+        // BrandSync, never through this editor.
+        foreach (\App\Models\CompanySparePart::where('company_model_id', $modelId)->whereNull('brand_spare_part_id')->whereNotIn('_id', $keptIds)->get() as $orphan) {
             $orphan->delete();
         }
     }

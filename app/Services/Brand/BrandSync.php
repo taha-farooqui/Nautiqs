@@ -8,11 +8,13 @@ use App\Models\BrandEngine;
 use App\Models\BrandEngineAccessory;
 use App\Models\BrandModel;
 use App\Models\BrandOption;
+use App\Models\BrandSparePart;
 use App\Models\BrandVariant;
 use App\Models\CompanyBoatModel;
 use App\Models\CompanyBoatVariant;
 use App\Models\CompanyBrand;
 use App\Models\CompanyOption;
+use App\Models\CompanySparePart;
 use App\Models\Engine;
 use App\Models\EngineAccessory;
 use App\Models\ManagedBrand;
@@ -240,6 +242,53 @@ class BrandSync
         }
         foreach ($oCopies as $boId => $copy) {
             if (! isset($seen[$boId]) && in_array((string) $copy->company_model_id, array_column($copyIdByModel, 'id'), true)) {
+                $changes += $this->apply($copy, ['is_archived' => true]);
+            }
+        }
+
+        // Spare parts — same shape as options; the dealer's purchase price
+        // falls in the "options" level category.
+        $spares  = BrandSparePart::withoutGlobalScopes()->where('managed_brand_id', $brandId)->get();
+        $sCopies = CompanySparePart::withoutGlobalScopes()->where('company_id', $companyId)
+            ->whereNotNull('brand_spare_part_id')->get()->keyBy(fn ($s) => (string) $s->brand_spare_part_id);
+        $seen = [];
+        foreach ($spares as $s) {
+            $parent = $copyIdByModel[(string) $s->brand_model_id] ?? null;
+            if (! $parent) continue;
+            $seen[(string) $s->_id] = true;
+            $fields = [
+                'company_model_id' => $parent['id'],
+                'reference'        => $s->reference ?: null,
+                'category'         => $s->category ?: null,
+                'label'            => $s->label,
+                'price'            => (float) $s->price,
+                'vat_rate'         => $s->vat_rate !== null ? (float) $s->vat_rate : 20,
+                'currency'         => $s->currency ?: 'EUR',
+                'position'         => (int) ($s->position ?? 0),
+                'is_archived'      => (bool) $s->is_archived || $parent['archived'],
+                'source'           => CompanyBrand::SOURCE_BRAND,
+                'brand_account_id' => (string) $account->_id,
+                'company_brand_id' => $companyBrandId,
+            ];
+            $copy = $sCopies[(string) $s->_id] ?? null;
+            if (! $copy || ! $copy->cost_override) {
+                $fields['cost']      = $pricing->purchasePrice($s, 'options', $level, $brand);
+                $fields['cost_mode'] = 'amount';
+                $fields['cost_pct']  = null;
+            } elseif (($copy->cost_mode ?? 'amount') === 'pct' && $copy->cost_pct !== null) {
+                $fields['cost'] = round((float) $fields['price'] * (1 - (float) $copy->cost_pct / 100), 2);
+            }
+            if (! $copy) {
+                CompanySparePart::create($fields + [
+                    'company_id' => $companyId, 'brand_spare_part_id' => (string) $s->_id, 'cost_override' => false,
+                ]);
+                $changes++;
+            } else {
+                $changes += $this->apply($copy, $fields);
+            }
+        }
+        foreach ($sCopies as $bsId => $copy) {
+            if (! isset($seen[$bsId]) && in_array((string) $copy->company_model_id, array_column($copyIdByModel, 'id'), true)) {
                 $changes += $this->apply($copy, ['is_archived' => true]);
             }
         }

@@ -7,11 +7,13 @@ use App\Models\BrandAccount;
 use App\Models\BrandEngine;
 use App\Models\BrandEngineAccessory;
 use App\Models\BrandOption;
+use App\Models\BrandSparePart;
 use App\Models\BrandVariant;
 use App\Models\CompanyBoatModel;
 use App\Models\CompanyBoatVariant;
 use App\Models\CompanyBrand;
 use App\Models\CompanyOption;
+use App\Models\CompanySparePart;
 use App\Models\Engine;
 use App\Models\EngineAccessory;
 use App\Models\ManagedBrand;
@@ -39,11 +41,14 @@ class ManagedCatalogueController extends Controller
         $options = CompanyOption::where('company_model_id', (string) $model->_id)->where('is_archived', '!=', true)->orderBy('position')->get()
             ->map(fn ($o) => (object) ['id' => (string) $o->_id, 'name' => $o->label, 'category' => $o->category, 'public' => (float) $o->price, 'cost' => $o->cost,
                 'override' => (bool) $o->cost_override, 'level' => $this->levelPrice($ctx, BrandOption::class, $o->brand_option_id, 'options')]);
+        $spares = CompanySparePart::where('company_model_id', (string) $model->_id)->whereNotNull('brand_spare_part_id')->where('is_archived', '!=', true)->orderBy('position')->get()
+            ->map(fn ($s) => (object) ['id' => (string) $s->_id, 'name' => trim(($s->reference ? $s->reference . ' · ' : '') . $s->label), 'category' => $s->category, 'public' => (float) $s->price, 'cost' => $s->cost,
+                'override' => (bool) $s->cost_override, 'level' => $this->levelPrice($ctx, BrandSparePart::class, $s->brand_spare_part_id, 'options')]);
 
         return view('catalogue.managed', [
             'title' => trim(($model->brand?->name ?? '') . ' ' . $model->name), 'model' => $model,
             'account' => $ctx['account'], 'levelName' => $ctx['levelName'],
-            'groups' => [__('Versions') => $versions, __('Options') => $options],
+            'groups' => [__('Versions') => $versions, __('Options') => $options, __('Spare parts') => $spares],
             'action' => route('catalogue.managed.boat.save', $model->_id), 'back' => route('catalogue.models'),
         ]);
     }
@@ -62,6 +67,11 @@ class ManagedCatalogueController extends Controller
         foreach (CompanyOption::where('company_model_id', (string) $model->_id)->whereNotNull('brand_option_id')->get() as $o) {
             if (array_key_exists((string) $o->_id, $posted)) {
                 $this->setSpecial($o, $posted[(string) $o->_id], fn () => $this->levelPrice($ctx, BrandOption::class, $o->brand_option_id, 'options'));
+            }
+        }
+        foreach (CompanySparePart::where('company_model_id', (string) $model->_id)->whereNotNull('brand_spare_part_id')->get() as $s) {
+            if (array_key_exists((string) $s->_id, $posted)) {
+                $this->setSpecial($s, $posted[(string) $s->_id], fn () => $this->levelPrice($ctx, BrandSparePart::class, $s->brand_spare_part_id, 'options'));
             }
         }
 
