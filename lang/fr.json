@@ -1,4 +1,9 @@
 {
+    "Import done: :created created, :updated updated, :errors errors.": "Import terminé : :created créées, :updated mises à jour, :errors erreurs.",
+    "Public price is missing or not a number.": "Le prix public est manquant ou n'est pas un nombre.",
+    "Missing column: DESIGNATION and PRIX PUBLIC HT are required.": "Colonne manquante : DESIGNATION et PRIX PUBLIC HT sont obligatoires.",
+    "Columns: REFERENCE, DESIGNATION, CATEGORIE, PRIX PUBLIC HT, TVA, DEVISE, then one NIVEAU n HT per level. Rows matching a reference are updated; nothing is deleted.": "Colonnes : REFERENCE, DESIGNATION, CATEGORIE, PRIX PUBLIC HT, TVA, DEVISE, puis une colonne NIVEAU n HT par niveau. Les lignes correspondant à une référence sont mises à jour ; rien n'est supprimé.",
+    "CSV or XLSX. Max 10 MB. Up to 5000 rows. Saving publishes to your dealers.": "CSV ou XLSX. Max 10 Mo. Jusqu'à 5000 lignes. L'enregistrement publie vers vos concessionnaires.",
     "Part": "Pièce",
     "No spare parts yet.": "Aucune pièce détachée.",
     "After-sales replacement parts for this boat. Your dealers can put these on a spare-parts quote. The purchase price uses your Options levels.": "Pièces de rechange après-vente pour ce bateau. Vos concessionnaires peuvent les ajouter à un devis de pièces détachées. Le prix d'achat utilise vos niveaux Options.",

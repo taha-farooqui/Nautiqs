@@ -245,9 +245,59 @@
 
         {{-- Spare parts --}}
         <section x-show="tab === 'spare-parts'" x-cloak class="bg-white rounded-2xl border border-gray-200 overflow-hidden">
-            <div class="px-5 py-4">
-                <h2 class="text-base font-semibold text-gray-900">{{ __('Spare parts') }}</h2>
-                <p class="text-xs text-gray-500">{{ __('After-sales replacement parts for this boat. Your dealers can put these on a spare-parts quote. The purchase price uses your Options levels.') }}</p>
+            <div class="px-5 py-4 flex flex-wrap items-start justify-between gap-3">
+                <div>
+                    <h2 class="text-base font-semibold text-gray-900">{{ __('Spare parts') }}</h2>
+                    <p class="text-xs text-gray-500">{{ __('After-sales replacement parts for this boat. Your dealers can put these on a spare-parts quote. The purchase price uses your Options levels.') }}</p>
+                </div>
+                @if ($model)
+                <div class="flex items-center gap-2" x-data="{ spImportOpen: false }">
+                    <a href="{{ route('brand.catalogue.spare-parts.export', $model->_id) }}"
+                        class="inline-flex items-center gap-1 px-3 py-1.5 text-sm font-medium bg-white hover:bg-gray-50 text-gray-800 border border-gray-300 rounded-lg"><i class="ri-download-2-line"></i> {{ __('Export') }}</a>
+                    <button type="button" @click="spImportOpen = true"
+                        class="inline-flex items-center gap-1 px-3 py-1.5 text-sm font-medium bg-white hover:bg-gray-50 text-gray-800 border border-gray-300 rounded-lg"><i class="ri-upload-2-line"></i> {{ __('Import') }}</button>
+
+                    {{-- Import window — its own form, posted straight to the server (outside the main form). --}}
+                    <template x-teleport="body">
+                    <div x-show="spImportOpen" x-cloak x-transition.opacity @keydown.escape.window="spImportOpen = false"
+                        class="fixed inset-0 z-50 bg-gray-900/70 flex items-center justify-center p-4">
+                        <div @click.outside="spImportOpen = false" class="bg-white rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl">
+                            <div class="px-5 py-4 border-b border-gray-100 flex items-center gap-3">
+                                <span class="w-9 h-9 rounded-lg bg-primary-50 text-primary-800 flex items-center justify-center shrink-0"><i class="ri-upload-2-line"></i></span>
+                                <div class="flex-1 min-w-0">
+                                    <h3 class="font-semibold text-gray-900">{{ __('Import spare parts') }}</h3>
+                                    <p class="text-xs text-gray-500 truncate">{{ $model->name }}</p>
+                                </div>
+                                <button type="button" @click="spImportOpen = false" class="w-8 h-8 inline-flex items-center justify-center text-gray-500 hover:bg-gray-100 rounded-lg"><i class="ri-close-line text-xl"></i></button>
+                            </div>
+                            <div class="p-5 space-y-4">
+                                <div class="rounded-lg border border-primary-200 bg-primary-50/40 px-4 py-3">
+                                    <p class="text-sm font-semibold text-primary-900 mb-1"><i class="ri-information-line"></i> {{ __('Need a template?') }}</p>
+                                    <p class="text-xs text-gray-700 mb-2">{{ __('Columns: REFERENCE, DESIGNATION, CATEGORIE, PRIX PUBLIC HT, TVA, DEVISE, then one NIVEAU n HT per level. Rows matching a reference are updated; nothing is deleted.') }}</p>
+                                    <a href="{{ route('brand.catalogue.spare-parts.template', $model->_id) }}"
+                                        class="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-white border border-primary-200 hover:bg-primary-50 text-primary-800 rounded-lg"><i class="ri-download-2-line"></i> {{ __('Download template (XLSX)') }}</a>
+                                </div>
+                                <form method="POST" action="{{ route('brand.catalogue.spare-parts.import', $model->_id) }}" enctype="multipart/form-data"
+                                    class="space-y-3" x-data="{ submitting: false }" @submit="submitting = true">
+                                    @csrf
+                                    <input type="file" name="file" required accept=".csv,.xlsx,.xlsm,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+                                        class="w-full text-sm file:mr-3 file:px-3 file:py-1.5 file:rounded-lg file:border-0 file:bg-primary-50 file:text-primary-800 file:font-semibold hover:file:bg-primary-100" />
+                                    <p class="text-xs text-gray-500">{{ __('CSV or XLSX. Max 10 MB. Up to 5000 rows. Saving publishes to your dealers.') }}</p>
+                                    <x-input-error :messages="$errors->get('file')" class="mt-1" />
+                                    <div class="flex items-center justify-end gap-2 pt-2">
+                                        <button type="button" @click="spImportOpen = false" class="px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 rounded-lg">{{ __('Cancel') }}</button>
+                                        <button type="submit" :disabled="submitting" class="inline-flex items-center gap-1 px-4 py-2 text-sm font-semibold bg-primary-800 hover:bg-primary-900 text-white rounded-lg disabled:opacity-50">
+                                            <span x-show="!submitting"><i class="ri-upload-2-line"></i> {{ __('Import') }}</span>
+                                            <span x-show="submitting" x-cloak><i class="ri-loader-4-line animate-spin"></i> {{ __('Importing…') }}</span>
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                    </template>
+                </div>
+                @endif
             </div>
             <div class="overflow-x-auto">
                 <table class="w-full text-sm" :style="`min-width: ${820 + levels.length * 110}px`">

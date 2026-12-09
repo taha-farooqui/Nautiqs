@@ -11,6 +11,9 @@ use App\Models\BrandVariant;
 use App\Models\ManagedBrand;
 use App\Services\Brand\BrandPricing;
 use App\Services\Brand\BrandSync;
+use App\Services\Brand\BrandTransfer;
+use App\Services\BrandSparePartImporter;
+use App\Services\Xlsx;
 use Illuminate\Http\Request;
 
 /**
@@ -131,6 +134,69 @@ class CatalogueController extends Controller
 
         return redirect()->route('brand.catalogue.index', ['brand' => $model->managed_brand_id])
             ->with('status', $model->is_archived ? __('Model archived — hidden from your dealers.') : __('Model restored.'));
+    }
+
+    /* ----------------------------------- spare parts: import / export */
+
+    /** A blank workbook with the headers and a couple of example rows. */
+    public function sparePartsTemplate(string $id)
+    {
+        $account = $this->account();
+        BrandModel::findOrFail($id); // scope to the manager's own model
+        $count = $account->levelCount();
+        $ex = fn ($first) => array_merge([$first], array_fill(0, $count - 1, ''));
+
+        return $this->downloadSpareParts($account, [
+            array_merge(['REF-001', 'Hélice inox 3 pales', 'Propulsion', 290, 20, 'EUR'], $ex(230)),
+            array_merge(['REF-002', 'Filtre à carburant', 'Moteur', 24, 20, 'EUR'], $ex('')),
+        ], 'nautiqs-pieces-detachees-modele.xlsx');
+    }
+
+    /** The model's spare parts as an editable, re-importable workbook. */
+    public function sparePartsExport(string $id)
+    {
+        $account = $this->account();
+        BrandModel::findOrFail($id);
+        $count = $account->levelCount();
+
+        $rows = BrandSparePart::where('brand_model_id', $id)->where('is_archived', '!=', true)
+            ->orderBy('position')->get()->map(fn ($s) => array_merge([
+                (string) ($s->reference ?? ''), (string) $s->label, (string) ($s->category ?? ''),
+                round((float) $s->price, 2), $s->vat_rate !== null ? (float) $s->vat_rate : 20, $s->currency ?: 'EUR',
+            ], array_map(fn ($n) => ($p = $s->exactLevelPrice($n)) === null ? '' : $p, range(1, $count))))->all();
+
+        return $this->downloadSpareParts($account, $rows, 'nautiqs-pieces-detachees-' . now()->format('Y-m-d') . '.xlsx');
+    }
+
+    private function downloadSpareParts($account, array $rows, string $filename)
+    {
+        $count   = $account->levelCount();
+        $headers = array_merge(['REFERENCE', 'DESIGNATION', 'CATEGORIE', 'PRIX PUBLIC HT', 'TVA', 'DEVISE'], BrandTransfer::levelHeaders($count));
+        $widths  = array_merge([20, 40, 20, 16, 8, 10], array_fill(0, $count, 14));
+
+        $path = Xlsx::write(['Pieces' => ['headers' => $headers, 'rows' => $rows, 'widths' => $widths]], 'nautiqs-brand-spare-');
+
+        return response()->download($path, $filename, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend(true);
+    }
+
+    public function importSpareParts(string $id, Request $request, BrandSparePartImporter $importer)
+    {
+        $account = $this->account();
+        $model   = BrandModel::findOrFail($id);
+        $request->validate(['file' => 'required|file|max:10240']);
+
+        $result = $importer->import($request->file('file'), $account, $model, 20);
+        if ($result['created'] || $result['updated']) {
+            app(BrandSync::class)->syncAccount($account); // publish the new/changed parts to dealers
+        }
+
+        return redirect()->route('brand.catalogue.edit', [$model->_id, 'tab' => 'spare-parts'])
+            ->with('status', __('Import done: :created created, :updated updated, :errors errors.', [
+                'created' => $result['created'], 'updated' => $result['updated'], 'errors' => count($result['errors']),
+            ]))
+            ->with('import_result', $result);
     }
 
     /* ------------------------------------------------------------ helpers */

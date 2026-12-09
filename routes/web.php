@@ -327,6 +327,10 @@ Route::middleware(['auth', 'verified', 'maintenance', 'brand.contain', 'managed.
         Route::get('/catalogue/{id}/edit',      [$bc, 'edit'])->name('catalogue.edit');
         Route::patch('/catalogue/{id}',         [$bc, 'update'])->name('catalogue.update');
         Route::post('/catalogue/{id}/archive',  [$bc, 'toggleArchive'])->name('catalogue.archive');
+        // Per-boat spare-parts import / export (buttons in the Spare parts tab).
+        Route::get('/catalogue/{id}/spare-parts/template', [$bc, 'sparePartsTemplate'])->name('catalogue.spare-parts.template');
+        Route::get('/catalogue/{id}/spare-parts/export',   [$bc, 'sparePartsExport'])->name('catalogue.spare-parts.export');
+        Route::post('/catalogue/{id}/spare-parts/import',  [$bc, 'importSpareParts'])->name('catalogue.spare-parts.import');
 
         $be = \App\Http\Controllers\Brand\EngineController::class;
         Route::get('/engines',                        [$be, 'index'])->name('engines.index');
