@@ -20,6 +20,7 @@ class BrandOption extends Model
         'brand_account_id',
         'managed_brand_id',
         'brand_model_id',
+        'reference',   // part number / SKU for the option
         'category',
         'label',
         'description',

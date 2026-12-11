@@ -215,6 +215,7 @@ class BrandSync
             $seen[(string) $o->_id] = true;
             $fields = [
                 'company_model_id' => $parent['id'],
+                'reference'        => $o->reference ?: null,
                 'category'         => $o->category ?: 'Options',
                 'label'            => $o->label,
                 'description'      => $o->description ?: null,

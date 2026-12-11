@@ -80,7 +80,7 @@ class BrandTransfer
             }
             if ($vs->isEmpty()) $bRows[] = array_merge([$name($m->managed_brand_id), $m->name], array_fill(0, 4 + $count, null));
             foreach (BrandOption::where('brand_model_id', (string) $m->_id)->where('is_archived', '!=', true)->orderBy('position')->get() as $o) {
-                $oRows[] = [$name($m->managed_brand_id), $m->name, $o->category, $o->label, $o->description, (float) $o->price, $o->currency ?: 'EUR', (float) ($o->vat_rate ?? 20), ...$lv($o)];
+                $oRows[] = [$name($m->managed_brand_id), $m->name, $o->reference, $o->category, $o->label, $o->description, (float) $o->price, $o->currency ?: 'EUR', (float) ($o->vat_rate ?? 20), ...$lv($o)];
             }
             foreach (BrandSparePart::where('brand_model_id', (string) $m->_id)->where('is_archived', '!=', true)->orderBy('position')->get() as $s) {
                 $sRows[] = [$name($m->managed_brand_id), $m->name, $s->reference, $s->label, $s->category, (float) $s->price, $s->currency ?: 'EUR', (float) ($s->vat_rate ?? 20), ...$lv($s)];
@@ -89,14 +89,14 @@ class BrandTransfer
         if ($template) {
             $bRows = [[$first, 'Nordvik 690', 'Open', 52900, 'EUR', ...$tl(44900), 'Taud de mouillage; Échelle de bain'],
                       [$first, 'Nordvik 690', 'Cabin', 58900, 'EUR', ...$tl(null), 'Taud de mouillage; Couchette double']];
-            $oRows = [[$first, 'Nordvik 690', 'Confort', 'Bimini', 'Bimini inox, toile grise', 1450, 'EUR', 20, ...$tl(null)]];
+            $oRows = [[$first, 'Nordvik 690', 'OPT-001', 'Confort', 'Bimini', 'Bimini inox, toile grise', 1450, 'EUR', 20, ...$tl(null)]];
             $sRows = [[$first, 'Nordvik 690', 'REF-001', 'Hélice inox 3 pales', 'Propulsion', 290, 'EUR', 20, ...$tl(null)],
                       [$first, 'Nordvik 690', 'REF-002', 'Filtre à carburant', 'Moteur', 24, 'EUR', 20, ...$tl(null)]];
         }
 
         return Xlsx::write([
             'BATEAUX' => ['headers' => ['MARQUE', 'MODELE', 'VERSION', 'PRIX PUBLIC HT', 'DEVISE', ...$L, 'EQUIPEMENTS INCLUS'], 'rows' => $bRows, 'widths' => [18, 28, 22, 15, 9, ...$lw, 70]],
-            'OPTIONS' => ['headers' => ['MARQUE', 'MODELE', 'FAMILLE', 'DESIGNATION', 'DESCRIPTION', 'PRIX PUBLIC HT', 'DEVISE', 'TVA', ...$L], 'rows' => $oRows, 'widths' => [18, 28, 18, 40, 50, 15, 9, 7, ...$lw]],
+            'OPTIONS' => ['headers' => ['MARQUE', 'MODELE', 'REFERENCE', 'FAMILLE', 'DESIGNATION', 'DESCRIPTION', 'PRIX PUBLIC HT', 'DEVISE', 'TVA', ...$L], 'rows' => $oRows, 'widths' => [18, 28, 18, 18, 40, 50, 15, 9, 7, ...$lw]],
             'SPARE PARTS' => ['headers' => ['MARQUE', 'MODELE', 'REFERENCE', 'DESIGNATION', 'CATEGORIE', 'PRIX PUBLIC HT', 'DEVISE', 'TVA', ...$L], 'rows' => $sRows, 'widths' => [18, 28, 18, 40, 18, 15, 9, 7, ...$lw]],
         ], 'nautiqs-brand-');
     }
@@ -180,6 +180,7 @@ class BrandTransfer
 
             $fields = ['category' => $cat, 'label' => $label, 'price' => round($price, 2), 'level_prices' => $this->levels($r), 'is_archived' => false] + $this->ccy($r);
             if (array_key_exists('DESCRIPTION', $r)) $fields['description'] = trim($r['DESCRIPTION']) ?: null;
+            if (array_key_exists('REFERENCE', $r)) $fields['reference'] = trim($r['REFERENCE']) ?: null;
             if (($vat = $this->num($r['TVA'] ?? null)) !== null) $fields['vat_rate'] = $vat;
 
             $o = BrandOption::where('brand_model_id', $mid)->get()

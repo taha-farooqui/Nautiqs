@@ -78,7 +78,8 @@ class BoatCatalogueImporter
         'ref modele' => 'model_ref',   'ref model' => 'model_ref',
         'marque' => 'brand',           'brand' => 'brand',
         'modele' => 'model',           'model' => 'model',            'bateau' => 'model',
-        'code' => 'code',              'reference' => 'code',         'sku' => 'code',
+        'code' => 'code',              'sku' => 'code',
+        'reference' => 'reference',    'ref' => 'reference',          'part number' => 'reference', 'part no' => 'reference',
         'famille' => 'category',       'category' => 'category',      'categorie' => 'category',
         'designation' => 'label',      'libelle' => 'label',          'label' => 'label',      'option' => 'label',
         'nom' => 'label',
@@ -364,6 +365,7 @@ class BoatCatalogueImporter
             }
 
             $fields = [];
+            if (isset($has['reference'])) $fields['reference'] = trim((string) ($r['reference'] ?? '')) ?: null;
             if (isset($has['category']) && trim((string) ($r['category'] ?? '')) !== '') {
                 $fields['category'] = trim((string) $r['category']);
             }
@@ -878,7 +880,7 @@ class BoatCatalogueImporter
                     CompanyOption::create(array_merge([
                         'company_id' => $companyId, 'company_model_id' => $modelId,
                         'global_option_id' => null, 'source' => 'private',
-                        'category' => '', 'label' => $o['label'], 'code' => $code,
+                        'reference' => null, 'category' => '', 'label' => $o['label'], 'code' => $code,
                         'price' => 0.0, 'cost' => 0.0, 'vat_rate' => 20, 'currency' => 'EUR',
                         'position' => $nextPosition++, 'is_archived' => false,
                     ], $o['fields']));

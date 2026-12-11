@@ -180,10 +180,11 @@
                 <p class="text-xs text-gray-500">{{ __('Optional extras for this boat, grouped by category. Many at once? Use Import from Excel.') }}</p>
             </div>
             <div class="overflow-x-auto">
-                <table class="w-full text-sm" :style="`min-width: ${760 + levels.length * 110}px`">
+                <table class="w-full text-sm" :style="`min-width: ${890 + levels.length * 110}px`">
                     <thead class="bg-gray-50 text-left text-xs uppercase text-gray-500 tracking-wide">
                         <tr>
-                            <th class="px-4 py-2.5 w-36">{{ __('Category') }}</th>
+                            <th class="px-4 py-2.5 w-32">{{ __('Reference') }}</th>
+                            <th class="px-3 py-2.5 w-36">{{ __('Category') }}</th>
                             <th class="px-3 py-2.5">{{ __('Option') }}</th>
                             <th class="px-3 py-2.5 text-right w-28">{{ __('Public HT') }}</th>
                             <th class="px-3 py-2.5 w-24">{{ __('Currency') }}</th>
@@ -199,6 +200,10 @@
                             <tr class="align-top">
                                 <td class="px-4 py-2.5">
                                     <input type="hidden" :name="`options[${i}][id]`" :value="o.id">
+                                    <input :name="`options[${i}][reference]`" x-model="o.reference" maxlength="120" :aria-label="'{{ __('Reference') }}'"
+                                        class="w-full rounded-lg border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800" />
+                                </td>
+                                <td class="px-3 py-2.5">
                                     <input :name="`options[${i}][category]`" x-model="o.category" maxlength="100" :aria-label="'{{ __('Category') }}'"
                                         class="w-full rounded-lg border-gray-300 text-sm focus:border-primary-800 focus:ring-primary-800" />
                                 </td>
@@ -397,7 +402,7 @@
                 calc(price, pct) { const p = parseFloat(price); return isNaN(p) ? '' : (p * (1 - (parseFloat(pct) || 0) / 100)).toFixed(2); },
 
                 addVersion() { this.versions.push({ key: k++, id: '', name: '', price: '', currency: defCur, levels: blank(), equipment: [] }); },
-                addOption() { this.options.push({ key: k++, id: '', category: '', label: '', description: '', price: '', currency: defCur, vat_rate: 20, levels: blank() }); },
+                addOption() { this.options.push({ key: k++, id: '', reference: '', category: '', label: '', description: '', price: '', currency: defCur, vat_rate: 20, levels: blank() }); },
                 addSpare() { this.spares.push({ key: k++, id: '', reference: '', category: '', label: '', price: '', currency: defCur, vat_rate: 20, levels: blank() }); },
 
                 openModal(i) {

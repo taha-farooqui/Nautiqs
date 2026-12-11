@@ -95,7 +95,7 @@ class CatalogueController extends Controller
             ])->values()->all();
         $options = BrandOption::where('brand_model_id', $id)->where('is_archived', '!=', true)
             ->orderBy('position')->get()->map(fn ($o) => [
-                'id' => (string) $o->_id, 'category' => $o->category, 'label' => $o->label, 'description' => $o->description,
+                'id' => (string) $o->_id, 'reference' => $o->reference, 'category' => $o->category, 'label' => $o->label, 'description' => $o->description,
                 'price' => $o->price, 'vat_rate' => $o->vat_rate ?? 20, 'currency' => $o->currency ?: 'EUR',
                 'levels' => array_map(fn ($p) => $p === null ? '' : $p, $this->levelsOf($o)),
             ])->values()->all();
@@ -220,6 +220,7 @@ class CatalogueController extends Controller
 
             'options'               => 'nullable|array',
             'options.*.id'          => 'nullable|string',
+            'options.*.reference'   => 'nullable|string|max:120',
             'options.*.category'    => 'nullable|string|max:100',
             'options.*.label'       => 'required|string|max:300',
             'options.*.description' => 'nullable|string|max:5000',
@@ -284,6 +285,7 @@ class CatalogueController extends Controller
         $keep = [];
         foreach (array_values($data['options'] ?? []) as $i => $row) {
             $fields = [
+                'reference' => trim((string) ($row['reference'] ?? '')) ?: null,
                 'category' => trim((string) ($row['category'] ?? '')) ?: 'Options', 'label' => trim($row['label']),
                 'description' => $row['description'] ?? null, 'price' => round((float) $row['price'], 2),
                 'vat_rate' => isset($row['vat_rate']) && $row['vat_rate'] !== '' ? (float) $row['vat_rate'] : 20,

@@ -54,7 +54,7 @@ class BoatCatalogueExporter
     ];
 
     public const OPTION_HEADERS = [
-        'MARQUE', 'MODELE', 'FAMILLE', 'DESIGNATION', 'DESCRIPTION', 'PA HT', 'PV HT',
+        'MARQUE', 'MODELE', 'REFERENCE', 'FAMILLE', 'DESIGNATION', 'DESCRIPTION', 'PA HT', 'PV HT',
     ];
 
     public const SPARE_HEADERS = [
@@ -62,7 +62,7 @@ class BoatCatalogueExporter
     ];
 
     private const BOAT_WIDTHS   = [20, 30, 24, 13, 13, 9, 70];
-    private const OPTION_WIDTHS = [20, 30, 20, 44, 52, 13, 13];
+    private const OPTION_WIDTHS = [20, 30, 18, 20, 44, 52, 13, 13];
     private const SPARE_WIDTHS  = [20, 30, 18, 40, 18, 13, 13, 7, 9];
 
     /**
@@ -138,6 +138,7 @@ class BoatCatalogueExporter
                 $optionRows[] = [
                     $brand,
                     (string) $m->name,
+                    (string) ($o->reference ?? ''),
                     (string) ($o->category ?? ''),
                     (string) $o->label,
                     (string) ($o->description ?? ''),
@@ -190,9 +191,9 @@ class BoatCatalogueExporter
                 'headers' => self::OPTION_HEADERS,
                 'widths'  => self::OPTION_WIDTHS,
                 'rows'    => [
-                    ['Brig', 'Eagle 6.7', 'Confort', 'Chapeau électrique', '', 1400, 1950],
-                    ['Brig', 'Eagle 6.7', 'Pilotage', 'Direction hydraulique', 'Pompe + vérin', 1180, 1650],
-                    ['Salpa', 'Soleil 21.5', 'Confort', 'WC chimique', '', '', 385],
+                    ['Brig', 'Eagle 6.7', 'OPT-001', 'Confort', 'Chapeau électrique', '', 1400, 1950],
+                    ['Brig', 'Eagle 6.7', 'OPT-002', 'Pilotage', 'Direction hydraulique', 'Pompe + vérin', 1180, 1650],
+                    ['Salpa', 'Soleil 21.5', 'OPT-003', 'Confort', 'WC chimique', '', '', 385],
                 ],
             ],
             self::SHEET_SPAREPARTS => [

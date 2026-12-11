@@ -68,7 +68,7 @@
             <div>
                 <h4 class="font-semibold text-gray-900 mb-1">{{ __('Three sheets') }}</h4>
                 <p class="text-gray-600">
-                    {{ __('BATEAUX: MARQUE, MODELE, VERSION, PRIX HT, COUT HT, DEVISE and EQUIPEMENTS INCLUS — one row per version, with the equipment in a single cell separated by a semicolon. OPTIONS: MARQUE, MODELE, FAMILLE, DESIGNATION, DESCRIPTION, PA HT and PV HT — one row per option. SPARE PARTS: MARQUE, MODELE, REFERENCE, DESIGNATION, CATEGORIE, PA HT, PV HT, TVA and DEVISE — one row per spare part.') }}
+                    {{ __('BATEAUX: MARQUE, MODELE, VERSION, PRIX HT, COUT HT, DEVISE and EQUIPEMENTS INCLUS — one row per version, with the equipment in a single cell separated by a semicolon. OPTIONS: MARQUE, MODELE, REFERENCE, FAMILLE, DESIGNATION, DESCRIPTION, PA HT and PV HT — one row per option. SPARE PARTS: MARQUE, MODELE, REFERENCE, DESIGNATION, CATEGORIE, PA HT, PV HT, TVA and DEVISE — one row per spare part.') }}
                 </p>
             </div>
             <div>

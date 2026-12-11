@@ -29,6 +29,7 @@ class CompanyOption extends Model
         'description',        // optional detail printed under the label (e.g. what a "Pack A" contains)
         'label_en',           // optional English label (filled from import)
         'brand',              // optional, e.g. Mercury-specific option
+        'reference',          // part number / SKU shown in the catalogue + Excel (REFERENCE column)
         'code',               // dealer SKU — e.g. ANT7OB_TRA_0001 (upsert key)
         'price',              // EUR (post-conversion)
         'cost',               // EUR (post-conversion)
