@@ -77,6 +77,11 @@ class LevelsController extends Controller
         }
         $account->update(['levels' => $levels, 'pricing_mode' => $data['pricing_mode'] ?? BrandAccount::PRICING_PERCENT]);
 
+        // Removing a level must not leave orphaned prices behind on products:
+        // without this, a price typed for a since-removed level is hidden but
+        // silently reappears if that level is ever added back.
+        $this->trimLevelPrices($account, $count);
+
         foreach (ManagedBrand::all() as $brand) {
             $o = $data['overrides'][(string) $brand->_id] ?? null;
             if (! $o || empty($o['custom'])) {
@@ -96,5 +101,18 @@ class LevelsController extends Controller
         app(BrandSync::class)->syncAccount($account->fresh());
 
         return redirect()->route('brand.levels.edit')->with('status', $msg);
+    }
+
+    /** Cut every product's level_prices down to the account's current number of levels. */
+    private function trimLevelPrices(BrandAccount $account, int $count): void
+    {
+        foreach ($account->catalogueItemClasses() as $class) {
+            foreach ($class::all() as $item) {
+                $lp = is_array($item->level_prices) ? array_values($item->level_prices) : [];
+                if (count($lp) > $count) {
+                    $item->update(['level_prices' => array_slice($lp, 0, $count)]);
+                }
+            }
+        }
     }
 }

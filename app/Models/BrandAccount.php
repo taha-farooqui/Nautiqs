@@ -183,11 +183,35 @@ class BrandAccount extends Model
                 $pct[$cat] = (float) ($row['pct'][$cat] ?? 0);
             }
             $out[$i] = [
-                'name' => trim((string) ($row['name'] ?? '')) ?: __('Level :n', ['n' => $i]),
+                'name' => $this->displayLevelName($row['name'] ?? null, $i),
                 'pct'  => $pct,
             ];
         }
         return $out;
+    }
+
+    /**
+     * A level's name for display. A name the brand typed is kept as-is, but the
+     * auto-generated default — empty, or "Level n"/"Niveau n" in any language —
+     * always localises, so an account set up in one locale reads correctly in
+     * another (the UI is otherwise fully French).
+     */
+    private function displayLevelName($stored, int $i): string
+    {
+        $stored = trim((string) $stored);
+        if ($stored === '' || preg_match('/^(level|niveau)\s*\d+$/i', $stored)) {
+            return __('Level :n', ['n' => $i]);
+        }
+
+        return $stored;
+    }
+
+    /** The catalogue item models that carry per-level prices for this account's kind. */
+    public function catalogueItemClasses(): array
+    {
+        return $this->isEngine()
+            ? [BrandEngine::class, BrandEngineAccessory::class]
+            : [BrandVariant::class, BrandOption::class, BrandSparePart::class];
     }
 
     public function levelName(?int $level): string
@@ -195,12 +219,16 @@ class BrandAccount extends Model
         return $this->levelsResolved()[$level]['name'] ?? '—';
     }
 
-    /** Default levels for a new account: nothing discounted until the brand sets it. */
+    /**
+     * Default levels for a new account: nothing discounted until the brand sets
+     * it. Names are left blank on purpose so they localise on display ("Niveau 1"
+     * in French, "Level 1" in English) rather than being baked in one language.
+     */
     public static function defaultLevels(string $kind): array
     {
         $levels = [];
         for ($i = 1; $i <= self::LEVEL_COUNT; $i++) {
-            $levels[] = ['name' => 'Level ' . $i, 'pct' => array_fill_keys(self::CATEGORIES[$kind], 0)];
+            $levels[] = ['name' => '', 'pct' => array_fill_keys(self::CATEGORIES[$kind], 0)];
         }
         return $levels;
     }
