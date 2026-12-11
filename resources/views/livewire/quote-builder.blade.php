@@ -1407,37 +1407,9 @@
                 @if ($view_mode === 'vendor')
                     <div class="px-5 py-3 bg-gray-50 border-t border-gray-100 text-xs">
                         <div class="flex items-center justify-between">
-                            <span class="text-gray-600">{{ __('Margin') }}
-                                @if ($t['margin_type'] === 'real')
-                                    <span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold">{{ __('REAL') }}</span>
-                                @elseif ($t['margin_type'] === 'mixed')
-                                    {{-- Some lines have a purchase price and some do not. Saying
-                                         REAL here would claim more certainty than there is. --}}
-                                    <span class="ml-1 px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 font-semibold">{{ __('PARTLY REAL') }}</span>
-                                @else
-                                    <span class="ml-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 font-semibold">{{ __('ESTIMATED') }}</span>
-                                @endif
-                            </span>
+                            <span class="text-gray-600">{{ __('Margin') }}</span>
                             <span class="font-semibold text-gray-900">{{ number_format($t['margin_amount'], 0, ',', ' ') }} € ({{ $t['margin_pct'] }}%)</span>
                         </div>
-                        @if ($t['total_cost'])
-                            <div class="flex items-center justify-between mt-1 text-gray-500">
-                                <span>{{ match ($t['margin_type']) {
-                                    'real'  => __('Purchase cost'),
-                                    'mixed' => __('Cost, partly estimated'),
-                                    default => __('Estimated cost'),
-                                } }}</span>
-                                <span class="font-medium">{{ number_format($t['total_cost'], 0, ',', ' ') }} €</span>
-                            </div>
-                        @endif
-                        @if ($t['margin_type'] !== 'real')
-                            <p class="mt-1 text-gray-400">
-                                {{ $t['margin_type'] === 'mixed'
-                                    ? __('Lines with no purchase price use your margin presets.')
-                                    : __('No purchase price entered — from your margin presets.') }}
-                            </p>
-                        @endif
-                        <p class="mt-1 text-gray-400">{{ __('Never shown to the client.') }}</p>
                     </div>
                 @endif
 
