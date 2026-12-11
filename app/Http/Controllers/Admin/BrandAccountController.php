@@ -202,18 +202,25 @@ class BrandAccountController extends Controller
     }
 
     /**
-     * Delete a brand from an account. Its own catalogue (models, variants,
-     * options or engines) is removed and it is detached from every dealer
-     * link. Dealers keep the copies they already received and quotes keep
-     * their snapshots, so history is never affected.
+     * Delete a brand from an account. It is first removed from every connected
+     * dealer — the partner brand and its boats disappear from their catalogue —
+     * then its own catalogue (models, variants, options, spare parts or
+     * engines) is deleted. Quotes keep their snapshots, so history is never
+     * affected.
      */
     public function deleteBrand(string $id, string $brandId)
     {
+        $account = BrandAccount::findOrFail($id);
         $brand = ManagedBrand::withoutGlobalScopes()->where('brand_account_id', $id)->where('_id', $brandId)->firstOrFail();
         $name  = $brand->name;
 
+        // Take it off every dealer first, while the brand still exists — once
+        // it is deleted a sync can no longer find it to detach it.
+        app(\App\Services\Brand\BrandSync::class)->detachBrand($brand, $account);
+
         foreach ([
             \App\Models\BrandModel::class, \App\Models\BrandVariant::class, \App\Models\BrandOption::class,
+            \App\Models\BrandSparePart::class,
             \App\Models\BrandEngine::class, \App\Models\BrandEngineAccessory::class,
         ] as $model) {
             $model::withoutGlobalScopes()->where('managed_brand_id', $brandId)->delete();

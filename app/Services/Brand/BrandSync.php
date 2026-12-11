@@ -108,6 +108,24 @@ class BrandSync
         return $changes;
     }
 
+    /**
+     * Remove ONE brand from every dealer it reached: the dealer's copy of the
+     * brand is deactivated, so the partner brand and its boats disappear from
+     * their catalogue. Quotes keep their snapshots. Used when a brand is
+     * deleted from the account.
+     */
+    public function detachBrand(ManagedBrand $brand, BrandAccount $account): int
+    {
+        $changes = 0;
+        foreach (BrandAccess::where('brand_account_id', (string) $account->_id)->whereNotNull('company_id')->get() as $access) {
+            $changes += $account->isEngine()
+                ? $this->detachEngineBrand($brand, (string) $access->company_id)
+                : $this->detachBoatBrand($brand, (string) $access->company_id);
+        }
+
+        return $changes;
+    }
+
     /** Hide every brand of the account from this dealer (revoked / disconnected). */
     public function detachAccess(BrandAccess $access): int
     {
