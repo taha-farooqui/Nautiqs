@@ -40,7 +40,7 @@
             @if ($account->isEngine())
                 <p class="text-gray-600">{{ __('Two sheets: MOTEURS (one row per engine) and KITS (kits and propellers; TYPE = KIT or HELICE, MOTEURS = the engine codes it fits, separated by ;).') }}</p>
             @else
-                <p class="text-gray-600">{{ __('Two sheets: BATEAUX (one row per version, equipment separated by ;) and OPTIONS (one row per option).') }}</p>
+                <p class="text-gray-600">{{ __('Three sheets: BATEAUX (one row per version, equipment separated by ;), OPTIONS (one row per option) and PIECES (spare parts — one row per part, with REFERENCE and CATEGORIE).') }}</p>
             @endif
             <p class="text-gray-600">{{ __('MARQUE must be one of your brands.') }}</p>
             <ul class="text-gray-600 space-y-0.5">

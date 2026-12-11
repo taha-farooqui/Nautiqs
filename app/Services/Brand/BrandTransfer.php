@@ -7,6 +7,7 @@ use App\Models\BrandEngine;
 use App\Models\BrandEngineAccessory;
 use App\Models\BrandModel;
 use App\Models\BrandOption;
+use App\Models\BrandSparePart;
 use App\Models\BrandVariant;
 use App\Models\ManagedBrand;
 use App\Services\Xlsx;
@@ -16,6 +17,7 @@ use Illuminate\Support\Str;
  * Excel export/import of a brand account's catalogue.
  *
  *   boat account    BATEAUX (one row per version) + OPTIONS (one row per option)
+ *                   + PIECES (one row per spare part)
  *   engine account  MOTEURS + KITS (kits and propellers, TYPE column)
  *
  * Prices: PRIX PUBLIC HT and DEVISE (EUR or USD), then one NIVEAU n HT column
@@ -69,7 +71,7 @@ class BrandTransfer
         }
 
         $models = $template ? collect() : BrandModel::where('is_archived', '!=', true)->orderBy('position')->orderBy('name')->get();
-        $bRows = []; $oRows = [];
+        $bRows = []; $oRows = []; $sRows = [];
         foreach ($models as $m) {
             $vs = BrandVariant::where('brand_model_id', (string) $m->_id)->where('is_archived', '!=', true)->orderBy('position')->get();
             foreach ($vs as $v) {
@@ -80,16 +82,22 @@ class BrandTransfer
             foreach (BrandOption::where('brand_model_id', (string) $m->_id)->where('is_archived', '!=', true)->orderBy('position')->get() as $o) {
                 $oRows[] = [$name($m->managed_brand_id), $m->name, $o->category, $o->label, $o->description, (float) $o->price, $o->currency ?: 'EUR', (float) ($o->vat_rate ?? 20), ...$lv($o)];
             }
+            foreach (BrandSparePart::where('brand_model_id', (string) $m->_id)->where('is_archived', '!=', true)->orderBy('position')->get() as $s) {
+                $sRows[] = [$name($m->managed_brand_id), $m->name, $s->reference, $s->label, $s->category, (float) $s->price, $s->currency ?: 'EUR', (float) ($s->vat_rate ?? 20), ...$lv($s)];
+            }
         }
         if ($template) {
             $bRows = [[$first, 'Nordvik 690', 'Open', 52900, 'EUR', ...$tl(44900), 'Taud de mouillage; Échelle de bain'],
                       [$first, 'Nordvik 690', 'Cabin', 58900, 'EUR', ...$tl(null), 'Taud de mouillage; Couchette double']];
             $oRows = [[$first, 'Nordvik 690', 'Confort', 'Bimini', 'Bimini inox, toile grise', 1450, 'EUR', 20, ...$tl(null)]];
+            $sRows = [[$first, 'Nordvik 690', 'REF-001', 'Hélice inox 3 pales', 'Propulsion', 290, 'EUR', 20, ...$tl(null)],
+                      [$first, 'Nordvik 690', 'REF-002', 'Filtre à carburant', 'Moteur', 24, 'EUR', 20, ...$tl(null)]];
         }
 
         return Xlsx::write([
             'BATEAUX' => ['headers' => ['MARQUE', 'MODELE', 'VERSION', 'PRIX PUBLIC HT', 'DEVISE', ...$L, 'EQUIPEMENTS INCLUS'], 'rows' => $bRows, 'widths' => [18, 28, 22, 15, 9, ...$lw, 70]],
             'OPTIONS' => ['headers' => ['MARQUE', 'MODELE', 'FAMILLE', 'DESIGNATION', 'DESCRIPTION', 'PRIX PUBLIC HT', 'DEVISE', 'TVA', ...$L], 'rows' => $oRows, 'widths' => [18, 28, 18, 40, 50, 15, 9, 7, ...$lw]],
+            'PIECES'  => ['headers' => ['MARQUE', 'MODELE', 'REFERENCE', 'DESIGNATION', 'CATEGORIE', 'PRIX PUBLIC HT', 'DEVISE', 'TVA', ...$L], 'rows' => $sRows, 'widths' => [18, 28, 18, 40, 18, 15, 9, 7, ...$lw]],
         ], 'nautiqs-brand-');
     }
 
@@ -112,6 +120,8 @@ class BrandTransfer
         } else {
             $this->importBoats($this->rows(Xlsx::sheet($book, ['BATEAUX', 'BOATS'])));
             if ($this->find($book, ['OPTIONS'])) $this->importOptions($this->rows(Xlsx::sheet($book, ['OPTIONS'])));
+            $pieces = ['PIECES', 'PIECES DETACHEES', 'SPARE PARTS', 'SPARES'];
+            if ($this->find($book, $pieces)) $this->importSpareParts($this->rows(Xlsx::sheet($book, $pieces)));
         }
 
         return $this->out;
@@ -179,6 +189,39 @@ class BrandTransfer
             } else {
                 BrandOption::create($fields + ['brand_model_id' => $mid, 'managed_brand_id' => (string) $brand->_id, 'currency' => $this->defaultCurrency, 'vat_rate' => 20,
                     'position' => BrandOption::where('brand_model_id', $mid)->count()]);
+                $this->out['created']++;
+            }
+        }
+    }
+
+    private function importSpareParts(array $rows): void
+    {
+        foreach ($rows as $line => $r) {
+            if (! ($brand = $this->brandOf($r, $line, 'PIECES'))) continue;
+            $modelName = trim($r['MODELE'] ?? '');
+            $label     = trim($r['DESIGNATION'] ?? '');
+            if ($modelName === '' || $label === '') { $this->err('PIECES', $line, __('MODELE and DESIGNATION are required.')); continue; }
+            $price = $this->num($r['PRIX PUBLIC HT'] ?? $r['PV HT'] ?? null);
+            if ($price === null) { $this->err('PIECES', $line, __('PRIX PUBLIC HT is missing for :v.', ['v' => $label])); continue; }
+            $model     = $this->modelFor($brand, $modelName);
+            $mid       = (string) $model->_id;
+            $reference = trim($r['REFERENCE'] ?? '');
+            $cat       = trim($r['CATEGORIE'] ?? '') ?: null;
+
+            $fields = ['reference' => $reference !== '' ? $reference : null, 'category' => $cat, 'label' => $label,
+                       'price' => round($price, 2), 'level_prices' => $this->levels($r), 'is_archived' => false] + $this->ccy($r);
+            if (($vat = $this->num($r['TVA'] ?? null)) !== null) $fields['vat_rate'] = $vat;
+
+            // Match within the model: by reference first (its natural key), else by name.
+            $parts = BrandSparePart::where('brand_model_id', $mid)->get();
+            $s = $reference !== '' ? $parts->first(fn ($x) => $this->key($x->reference) === $this->key($reference)) : null;
+            if (! $s) $s = $parts->first(fn ($x) => $this->key($x->label) === $this->key($label));
+
+            if ($s) {
+                $s->update($fields); $this->out['updated']++;
+            } else {
+                BrandSparePart::create($fields + ['brand_model_id' => $mid, 'managed_brand_id' => (string) $brand->_id,
+                    'currency' => $this->defaultCurrency, 'vat_rate' => 20, 'position' => BrandSparePart::where('brand_model_id', $mid)->count()]);
                 $this->out['created']++;
             }
         }

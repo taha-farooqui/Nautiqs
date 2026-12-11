@@ -1,4 +1,5 @@
 {
+    "Three sheets: BATEAUX (one row per version, equipment separated by ;), OPTIONS (one row per option) and PIECES (spare parts — one row per part, with REFERENCE and CATEGORIE).": "Trois feuilles : BATEAUX (une ligne par version, équipements séparés par ;), OPTIONS (une ligne par option) et PIECES (pièces détachées — une ligne par pièce, avec REFERENCE et CATEGORIE).",
     "Import done: :created created, :updated updated, :errors errors.": "Import terminé : :created créées, :updated mises à jour, :errors erreurs.",
     "Public price is missing or not a number.": "Le prix public est manquant ou n'est pas un nombre.",
     "Missing column: DESIGNATION and PRIX PUBLIC HT are required.": "Colonne manquante : DESIGNATION et PRIX PUBLIC HT sont obligatoires.",
