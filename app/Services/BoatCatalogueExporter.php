@@ -6,6 +6,7 @@ use App\Models\CompanyBoatModel;
 use App\Models\CompanyBoatVariant;
 use App\Models\CompanyBrand;
 use App\Models\CompanyOption;
+use App\Models\CompanySparePart;
 
 /**
  * Writes a dealership's catalogue — boats, their versions, their included
@@ -44,8 +45,9 @@ use App\Models\CompanyOption;
  */
 class BoatCatalogueExporter
 {
-    public const SHEET_BOATS   = 'BATEAUX';
-    public const SHEET_OPTIONS = 'OPTIONS';
+    public const SHEET_BOATS      = 'BATEAUX';
+    public const SHEET_OPTIONS    = 'OPTIONS';
+    public const SHEET_SPAREPARTS = 'SPARE PARTS';
 
     public const BOAT_HEADERS = [
         'MARQUE', 'MODELE', 'VERSION', 'PRIX HT', 'COUT HT', 'DEVISE', 'EQUIPEMENTS INCLUS',
@@ -55,8 +57,13 @@ class BoatCatalogueExporter
         'MARQUE', 'MODELE', 'FAMILLE', 'DESIGNATION', 'DESCRIPTION', 'PA HT', 'PV HT',
     ];
 
+    public const SPARE_HEADERS = [
+        'MARQUE', 'MODELE', 'REFERENCE', 'DESIGNATION', 'CATEGORIE', 'PA HT', 'PV HT', 'TVA', 'DEVISE',
+    ];
+
     private const BOAT_WIDTHS   = [20, 30, 24, 13, 13, 9, 70];
     private const OPTION_WIDTHS = [20, 30, 20, 44, 52, 13, 13];
+    private const SPARE_WIDTHS  = [20, 30, 18, 40, 18, 13, 13, 7, 9];
 
     /**
      * @param  string|null  $brandId  limit to one brand
@@ -88,7 +95,12 @@ class BoatCatalogueExporter
             ->where('is_archived', false)
             ->get()->groupBy(fn ($o) => (string) $o->company_model_id);
 
-        $boatRows = []; $optionRows = [];
+        $spareParts = CompanySparePart::withoutGlobalScopes()->where('company_id', $companyId)
+            ->whereIn('company_model_id', $modelIds)
+            ->where('is_archived', false)
+            ->get()->groupBy(fn ($s) => (string) $s->company_model_id);
+
+        $boatRows = []; $optionRows = []; $spareRows = [];
 
         foreach ($models as $m) {
             $mid   = (string) $m->_id;
@@ -133,11 +145,26 @@ class BoatCatalogueExporter
                     round((float) $o->price, 2),
                 ];
             }
+
+            foreach (($spareParts[$mid] ?? collect())->sortBy(fn ($s) => (int) ($s->position ?? 0)) as $s) {
+                $spareRows[] = [
+                    $brand,
+                    (string) $m->name,
+                    (string) ($s->reference ?? ''),
+                    (string) $s->label,
+                    (string) ($s->category ?? ''),
+                    $s->cost !== null ? round((float) $s->cost, 2) : '',
+                    round((float) $s->price, 2),
+                    $s->vat_rate !== null ? (float) $s->vat_rate : 20,
+                    (string) ($s->currency ?: 'EUR'),
+                ];
+            }
         }
 
         return Xlsx::write([
-            self::SHEET_BOATS   => ['headers' => self::BOAT_HEADERS,   'rows' => $boatRows,   'widths' => self::BOAT_WIDTHS],
-            self::SHEET_OPTIONS => ['headers' => self::OPTION_HEADERS, 'rows' => $optionRows, 'widths' => self::OPTION_WIDTHS],
+            self::SHEET_BOATS      => ['headers' => self::BOAT_HEADERS,   'rows' => $boatRows,   'widths' => self::BOAT_WIDTHS],
+            self::SHEET_OPTIONS    => ['headers' => self::OPTION_HEADERS, 'rows' => $optionRows, 'widths' => self::OPTION_WIDTHS],
+            self::SHEET_SPAREPARTS => ['headers' => self::SPARE_HEADERS,  'rows' => $spareRows,  'widths' => self::SPARE_WIDTHS],
         ], 'nautiqs-catalogue-');
     }
 
@@ -166,6 +193,15 @@ class BoatCatalogueExporter
                     ['Brig', 'Eagle 6.7', 'Confort', 'Chapeau électrique', '', 1400, 1950],
                     ['Brig', 'Eagle 6.7', 'Pilotage', 'Direction hydraulique', 'Pompe + vérin', 1180, 1650],
                     ['Salpa', 'Soleil 21.5', 'Confort', 'WC chimique', '', '', 385],
+                ],
+            ],
+            self::SHEET_SPAREPARTS => [
+                'headers' => self::SPARE_HEADERS,
+                'widths'  => self::SPARE_WIDTHS,
+                'rows'    => [
+                    ['Brig', 'Eagle 6.7', 'REF-001', 'Hélice inox 3 pales', 'Propulsion', 180, 290, 20, 'EUR'],
+                    ['Brig', 'Eagle 6.7', 'REF-002', 'Filtre à carburant', 'Moteur', 12, 24, 20, 'EUR'],
+                    ['Salpa', 'Soleil 21.5', 'REF-003', 'Anode de coque', 'Coque', '', 45, 20, 'EUR'],
                 ],
             ],
         ], 'nautiqs-modele-catalogue-');

@@ -6,6 +6,7 @@ use App\Models\CompanyBoatModel;
 use App\Models\CompanyBoatVariant;
 use App\Models\CompanyBrand;
 use App\Models\CompanyOption;
+use App\Models\CompanySparePart;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
 
@@ -90,6 +91,19 @@ class BoatCatalogueImporter
         'ordre' => 'position',         'position' => 'position',
     ];
 
+    private const SPARE_ALIASES = [
+        'ref modele' => 'model_ref',   'ref model' => 'model_ref',
+        'marque' => 'brand',           'brand' => 'brand',
+        'modele' => 'model',           'model' => 'model',            'bateau' => 'model',
+        'reference' => 'reference',    'ref' => 'reference',          'sku' => 'reference',          'part number' => 'reference', 'part no' => 'reference',
+        'categorie' => 'category',     'category' => 'category',      'famille' => 'category',       'rubrique' => 'category',
+        'designation' => 'label',      'libelle' => 'label',          'label' => 'label',            'nom' => 'label', 'piece' => 'label', 'part' => 'label', 'article' => 'label',
+        'pa ht' => 'cost',             'cout ht' => 'cost',           'cost' => 'cost',              'prix achat' => 'cost',       'prix achat ht' => 'cost',
+        'pv ht' => 'price',            'prix ht' => 'price',          'prix vente ht' => 'price',    'price' => 'price',           'prix' => 'price', 'prix vente' => 'price',
+        'devise' => 'currency',        'currency' => 'currency',      'monnaie' => 'currency',
+        'tva' => 'vat_rate',           'vat' => 'vat_rate',
+    ];
+
     /** FR and EN words the dealer may type, mapped onto the stored value. */
     private const TYPES = [
         'open' => 'open', 'cabin' => 'cabin', 'cabine' => 'cabin',
@@ -119,21 +133,26 @@ class BoatCatalogueImporter
 
         $boatRows   = Xlsx::sheet($sheets, [BoatCatalogueExporter::SHEET_BOATS, 'Boats', 'Sheet1']);
         $optionRows = Xlsx::sheet($sheets, [BoatCatalogueExporter::SHEET_OPTIONS, 'Options']);
+        // Only read the spare-parts sheet when it is really there — Xlsx::sheet
+        // falls back to the first sheet, which would mistake the BATEAUX grid for it.
+        $spareNames = [BoatCatalogueExporter::SHEET_SPAREPARTS, 'SPARES', 'PIECES', 'PIECES DETACHEES'];
+        $spareRows  = $this->hasSheet($sheets, $spareNames) ? Xlsx::sheet($sheets, $spareNames) : [];
 
         // A single-sheet file is a boat sheet: that is the one people hand-type.
-        if (! $boatRows && ! $optionRows && $sheets) {
+        if (! $boatRows && ! $optionRows && ! $spareRows && $sheets) {
             $boatRows = reset($sheets);
         }
 
         $errors = []; $warnings = [];
 
-        if (count($boatRows) + count($optionRows) > self::MAX_ROWS + 2) {
+        if (count($boatRows) + count($optionRows) + count($spareRows) > self::MAX_ROWS + 3) {
             $errors[] = ['sheet' => '', 'row' => 0, 'message' => __('File is too large — :max rows maximum.', ['max' => self::MAX_ROWS])];
             return $this->empty($errors);
         }
 
         $boats = $this->parseBoats($boatRows, $errors, $warnings);
         $this->parseOptions($optionRows, $boats, $errors, $warnings);
+        $this->parseSpareParts($spareRows, $boats, $errors, $warnings);
 
         if (! $boats && ! $errors) {
             $errors[] = ['sheet' => BoatCatalogueExporter::SHEET_BOATS, 'row' => 0, 'message' => __('No usable rows found. Check the column headers.')];
@@ -429,6 +448,82 @@ class BoatCatalogueImporter
         }
     }
 
+    private function parseSpareParts(array $rows, array &$boats, array &$errors, array &$warnings): void
+    {
+        if (! $rows) return;
+
+        $map = $this->mapHeaders(array_shift($rows), self::SPARE_ALIASES);
+        $has = array_flip($map);
+
+        if (! isset($has['label'])) {
+            $errors[] = ['sheet' => BoatCatalogueExporter::SHEET_SPAREPARTS, 'row' => 1,
+                'message' => __('Missing required column: :col', ['col' => 'DESIGNATION'])];
+            return;
+        }
+
+        foreach ($rows as $i => $raw) {
+            $line = $i + 2;
+            $r    = $this->row($raw, $map);
+            if ($this->blank($r)) continue;
+
+            $label = trim((string) ($r['label'] ?? ''));
+            if ($label === '') {
+                $errors[] = ['sheet' => BoatCatalogueExporter::SHEET_SPAREPARTS, 'row' => $line, 'message' => __('DESIGNATION is required.')];
+                continue;
+            }
+
+            $ref   = trim((string) ($r['model_ref'] ?? ''));
+            $brand = trim((string) ($r['brand'] ?? ''));
+            $model = trim((string) ($r['model'] ?? ''));
+            $key   = $ref !== '' ? 'ref:' . $ref : 'name:' . mb_strtolower($brand) . '|' . mb_strtolower($model);
+
+            if ($ref === '' && ($brand === '' || $model === '')) {
+                $errors[] = ['sheet' => BoatCatalogueExporter::SHEET_SPAREPARTS, 'row' => $line,
+                    'message' => __('A spare part needs MARQUE and MODELE (or REF MODELE) to say which boat it belongs to.')];
+                continue;
+            }
+
+            // Spare parts keep their own currency (EUR/USD) — the quote builder
+            // converts at quote time, exactly like the per-boat spare import.
+            $fields = [];
+            if (isset($has['reference'])) $fields['reference'] = trim((string) ($r['reference'] ?? '')) ?: null;
+            if (isset($has['category']))  { $cat = trim((string) ($r['category'] ?? '')); $fields['category'] = $cat !== '' ? $cat : null; }
+            if (isset($has['vat_rate']) && ($v = $this->money($r['vat_rate'] ?? '')) !== null) {
+                $fields['vat_rate'] = $v > 0 && $v <= 1 ? round($v * 100, 2) : round($v, 2);
+            }
+
+            $currency = isset($has['currency']) ? (strtoupper(trim((string) ($r['currency'] ?? ''))) ?: 'EUR') : 'EUR';
+            if (! in_array($currency, ['EUR', 'USD'], true)) {
+                $errors[] = ['sheet' => BoatCatalogueExporter::SHEET_SPAREPARTS, 'row' => $line, 'message' => __('DEVISE must be EUR or USD.')];
+                continue;
+            }
+            if (isset($has['currency'])) $fields['currency'] = $currency;
+
+            foreach (['price' => 'price', 'cost' => 'cost'] as $col => $field) {
+                if (! isset($has[$col])) continue;
+                $n = $this->money($r[$col] ?? '');
+                if ($n !== null && $n < 0) {
+                    $errors[] = ['sheet' => BoatCatalogueExporter::SHEET_SPAREPARTS, 'row' => $line, 'message' => __(':col cannot be negative.', ['col' => strtoupper($col)])];
+                    continue 2;
+                }
+                if ($n !== null) $fields[$field] = $n;
+            }
+            if (isset($fields['cost'])) { $fields['cost_mode'] = 'amount'; $fields['cost_pct'] = null; }
+
+            if (! isset($boats[$key])) {
+                $boats[$key] = ['ref' => $ref, 'brand' => $brand, 'name' => $model,
+                                'fields' => [], 'versions' => [], 'options' => [], 'spare_parts' => [], 'row' => $line, 'options_only' => true];
+            }
+
+            $boats[$key]['spare_parts'][] = [
+                'reference' => trim((string) ($r['reference'] ?? '')),
+                'label'     => $label,
+                'fields'    => $fields,
+                'row'       => $line,
+            ];
+        }
+    }
+
     /* =============================================================== PLAN */
 
     /**
@@ -441,12 +536,12 @@ class BoatCatalogueImporter
         $byName = $brands->keyBy(fn ($b) => mb_strtolower(trim((string) $b->name)));
 
         $plan = []; $newBrands = [];
-        $c = ['brands' => 0, 'models' => 0, 'versions' => 0, 'options' => 0];
-        $u = ['models' => 0, 'versions' => 0, 'options' => 0, 'unchanged' => 0];
+        $c = ['brands' => 0, 'models' => 0, 'versions' => 0, 'options' => 0, 'spare_parts' => 0];
+        $u = ['models' => 0, 'versions' => 0, 'options' => 0, 'spare_parts' => 0, 'unchanged' => 0];
 
         foreach ($boats as $key => $boat) {
             $entry = ['brand' => $boat['brand'], 'name' => $boat['name'], 'row' => $boat['row'],
-                      'fields' => $boat['fields'], 'versions' => [], 'options' => []];
+                      'fields' => $boat['fields'], 'versions' => [], 'options' => [], 'spare_parts' => []];
 
             /* -- brand ------------------------------------------------- */
             $brandKey = mb_strtolower(trim($boat['brand']));
@@ -602,6 +697,43 @@ class BoatCatalogueImporter
                 }
             }
 
+            /* -- spare parts ------------------------------------------- */
+            $existingSpares = $entry['model_id']
+                ? CompanySparePart::withoutGlobalScopes()->where('company_id', $companyId)
+                    ->where('company_model_id', $entry['model_id'])->where('is_archived', '!=', true)->get()
+                : collect();
+
+            $usedSpares = [];
+
+            foreach ($boat['spare_parts'] ?? [] as $sp) {
+                $free = fn ($x) => ! in_array((string) $x->_id, $usedSpares, true);
+                $ref  = trim((string) ($sp['reference'] ?? ''));
+                $match = null;
+                if ($ref !== '') {
+                    $match = $existingSpares->first(fn ($x) => mb_strtolower(trim((string) $x->reference)) === mb_strtolower($ref) && $free($x));
+                }
+                if (! $match) {
+                    $match = $existingSpares->first(fn ($x) => mb_strtolower(trim((string) $x->label)) === mb_strtolower($sp['label']) && $free($x));
+                }
+
+                if ($match) {
+                    $usedSpares[] = (string) $match->_id;
+                    $changed = $this->diff($match, $sp['fields']);
+                    $entry['spare_parts'][] = ['id' => (string) $match->_id, 'reference' => $ref, 'label' => $sp['label'],
+                        'action' => $changed ? 'update' : 'unchanged', 'changes' => $changed, 'fields' => $sp['fields'], 'row' => $sp['row']];
+                    $changed ? $u['spare_parts']++ : $u['unchanged']++;
+                } else {
+                    if (! isset($sp['fields']['price'])) {
+                        $errors[] = ['sheet' => BoatCatalogueExporter::SHEET_SPAREPARTS, 'row' => $sp['row'],
+                            'message' => __('A new spare part needs PV HT.')];
+                        continue;
+                    }
+                    $entry['spare_parts'][] = ['id' => null, 'reference' => $ref, 'label' => $sp['label'],
+                        'action' => 'create', 'changes' => [], 'fields' => $sp['fields'], 'row' => $sp['row']];
+                    $c['spare_parts']++;
+                }
+            }
+
             $plan[] = $entry;
         }
 
@@ -651,8 +783,8 @@ class BoatCatalogueImporter
      */
     public function commit(array $parsed, string $companyId): array
     {
-        $c = ['brands' => 0, 'models' => 0, 'versions' => 0, 'options' => 0];
-        $u = ['models' => 0, 'versions' => 0, 'options' => 0];
+        $c = ['brands' => 0, 'models' => 0, 'versions' => 0, 'options' => 0, 'spare_parts' => 0];
+        $u = ['models' => 0, 'versions' => 0, 'options' => 0, 'spare_parts' => 0];
 
         $brandCache = [];
 
@@ -751,6 +883,34 @@ class BoatCatalogueImporter
                         'position' => $nextPosition++, 'is_archived' => false,
                     ], $o['fields']));
                     $c['options']++;
+                }
+            }
+
+            /* -- spare parts -------------------------------------------- */
+            $spareNextPosition = null;
+
+            foreach ($entry['spare_parts'] ?? [] as $sp) {
+                $part = $sp['id']
+                    ? CompanySparePart::withoutGlobalScopes()->where('company_id', $companyId)
+                        ->where('_id', $sp['id'])->first()
+                    : null;
+
+                if ($part) {
+                    if ($sp['changes']) { $part->update($sp['fields']); $u['spare_parts']++; }
+                } else {
+                    if ($spareNextPosition === null) {
+                        $spareNextPosition = 1 + (int) CompanySparePart::withoutGlobalScopes()
+                            ->where('company_id', $companyId)->where('company_model_id', $modelId)
+                            ->get()->max(fn ($x) => (int) ($x->position ?? 0));
+                    }
+                    CompanySparePart::create(array_merge([
+                        'company_id' => $companyId, 'company_model_id' => $modelId,
+                        'reference' => null, 'category' => null, 'label' => $sp['label'],
+                        'price' => 0.0, 'cost' => null, 'cost_mode' => 'amount', 'cost_pct' => null,
+                        'vat_rate' => 20, 'currency' => 'EUR',
+                        'position' => $spareNextPosition++, 'is_archived' => false,
+                    ], $sp['fields']));
+                    $c['spare_parts']++;
                 }
             }
         }
@@ -871,8 +1031,19 @@ class BoatCatalogueImporter
     private function empty(array $errors): array
     {
         return ['plan' => [], 'errors' => $errors, 'warnings' => [],
-                'summary' => ['create' => ['brands' => 0, 'models' => 0, 'versions' => 0, 'options' => 0],
-                              'update' => ['models' => 0, 'versions' => 0, 'options' => 0, 'unchanged' => 0],
+                'summary' => ['create' => ['brands' => 0, 'models' => 0, 'versions' => 0, 'options' => 0, 'spare_parts' => 0],
+                              'update' => ['models' => 0, 'versions' => 0, 'options' => 0, 'spare_parts' => 0, 'unchanged' => 0],
                               'errors' => count($errors), 'warnings' => 0]];
+    }
+
+    /** Does the workbook have a sheet whose name matches one of these (accent/space/case-insensitive)? */
+    private function hasSheet(array $book, array $names): bool
+    {
+        $k = fn ($s) => preg_replace('/[^a-z0-9]/', '', mb_strtolower(Str::ascii((string) $s)));
+        $want = array_map($k, $names);
+        foreach (array_keys($book) as $n) {
+            if (in_array($k($n), $want, true)) return true;
+        }
+        return false;
     }
 }

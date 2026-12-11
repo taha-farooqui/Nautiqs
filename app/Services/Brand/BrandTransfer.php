@@ -17,7 +17,7 @@ use Illuminate\Support\Str;
  * Excel export/import of a brand account's catalogue.
  *
  *   boat account    BATEAUX (one row per version) + OPTIONS (one row per option)
- *                   + PIECES (one row per spare part)
+ *                   + SPARE PARTS (one row per spare part)
  *   engine account  MOTEURS + KITS (kits and propellers, TYPE column)
  *
  * Prices: PRIX PUBLIC HT and DEVISE (EUR or USD), then one NIVEAU n HT column
@@ -97,7 +97,7 @@ class BrandTransfer
         return Xlsx::write([
             'BATEAUX' => ['headers' => ['MARQUE', 'MODELE', 'VERSION', 'PRIX PUBLIC HT', 'DEVISE', ...$L, 'EQUIPEMENTS INCLUS'], 'rows' => $bRows, 'widths' => [18, 28, 22, 15, 9, ...$lw, 70]],
             'OPTIONS' => ['headers' => ['MARQUE', 'MODELE', 'FAMILLE', 'DESIGNATION', 'DESCRIPTION', 'PRIX PUBLIC HT', 'DEVISE', 'TVA', ...$L], 'rows' => $oRows, 'widths' => [18, 28, 18, 40, 50, 15, 9, 7, ...$lw]],
-            'PIECES'  => ['headers' => ['MARQUE', 'MODELE', 'REFERENCE', 'DESIGNATION', 'CATEGORIE', 'PRIX PUBLIC HT', 'DEVISE', 'TVA', ...$L], 'rows' => $sRows, 'widths' => [18, 28, 18, 40, 18, 15, 9, 7, ...$lw]],
+            'SPARE PARTS' => ['headers' => ['MARQUE', 'MODELE', 'REFERENCE', 'DESIGNATION', 'CATEGORIE', 'PRIX PUBLIC HT', 'DEVISE', 'TVA', ...$L], 'rows' => $sRows, 'widths' => [18, 28, 18, 40, 18, 15, 9, 7, ...$lw]],
         ], 'nautiqs-brand-');
     }
 
@@ -120,8 +120,8 @@ class BrandTransfer
         } else {
             $this->importBoats($this->rows(Xlsx::sheet($book, ['BATEAUX', 'BOATS'])));
             if ($this->find($book, ['OPTIONS'])) $this->importOptions($this->rows(Xlsx::sheet($book, ['OPTIONS'])));
-            $pieces = ['PIECES', 'PIECES DETACHEES', 'SPARE PARTS', 'SPARES'];
-            if ($this->find($book, $pieces)) $this->importSpareParts($this->rows(Xlsx::sheet($book, $pieces)));
+            $spares = ['SPARE PARTS', 'SPARES', 'PIECES', 'PIECES DETACHEES'];
+            if ($this->find($book, $spares)) $this->importSpareParts($this->rows(Xlsx::sheet($book, $spares)));
         }
 
         return $this->out;
@@ -197,12 +197,12 @@ class BrandTransfer
     private function importSpareParts(array $rows): void
     {
         foreach ($rows as $line => $r) {
-            if (! ($brand = $this->brandOf($r, $line, 'PIECES'))) continue;
+            if (! ($brand = $this->brandOf($r, $line, 'SPARE PARTS'))) continue;
             $modelName = trim($r['MODELE'] ?? '');
             $label     = trim($r['DESIGNATION'] ?? '');
-            if ($modelName === '' || $label === '') { $this->err('PIECES', $line, __('MODELE and DESIGNATION are required.')); continue; }
+            if ($modelName === '' || $label === '') { $this->err('SPARE PARTS', $line, __('MODELE and DESIGNATION are required.')); continue; }
             $price = $this->num($r['PRIX PUBLIC HT'] ?? $r['PV HT'] ?? null);
-            if ($price === null) { $this->err('PIECES', $line, __('PRIX PUBLIC HT is missing for :v.', ['v' => $label])); continue; }
+            if ($price === null) { $this->err('SPARE PARTS', $line, __('PRIX PUBLIC HT is missing for :v.', ['v' => $label])); continue; }
             $model     = $this->modelFor($brand, $modelName);
             $mid       = (string) $model->_id;
             $reference = trim($r['REFERENCE'] ?? '');

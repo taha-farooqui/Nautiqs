@@ -120,9 +120,11 @@ class BoatCatalogueTransferController extends Controller
         if ($c['models'])   $parts[] = trans_choice('{1}:count boat created|[2,*]:count boats created', $c['models'], ['count' => $c['models']]);
         if ($c['versions']) $parts[] = trans_choice('{1}:count version created|[2,*]:count versions created', $c['versions'], ['count' => $c['versions']]);
         if ($c['options'])  $parts[] = trans_choice('{1}:count option created|[2,*]:count options created', $c['options'], ['count' => $c['options']]);
+        if ($c['spare_parts']) $parts[] = trans_choice('{1}:count spare part created|[2,*]:count spare parts created', $c['spare_parts'], ['count' => $c['spare_parts']]);
         if ($u['models'])   $parts[] = trans_choice('{1}:count boat updated|[2,*]:count boats updated', $u['models'], ['count' => $u['models']]);
         if ($u['versions']) $parts[] = trans_choice('{1}:count version updated|[2,*]:count versions updated', $u['versions'], ['count' => $u['versions']]);
         if ($u['options'])  $parts[] = trans_choice('{1}:count option updated|[2,*]:count options updated', $u['options'], ['count' => $u['options']]);
+        if ($u['spare_parts']) $parts[] = trans_choice('{1}:count spare part updated|[2,*]:count spare parts updated', $u['spare_parts'], ['count' => $u['spare_parts']]);
 
         return redirect()->route('catalogue.models')
             ->with('status', $parts ? implode(' · ', $parts) : __('Nothing to change — the catalogue already matched the file.'));

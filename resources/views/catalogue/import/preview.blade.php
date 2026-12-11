@@ -2,8 +2,8 @@
     $s  = $parsed['summary'];
     $c  = $s['create'];
     $u  = $s['update'];
-    $totalCreate = $c['brands'] + $c['models'] + $c['versions'] + $c['options'];
-    $totalUpdate = $u['models'] + $u['versions'] + $u['options'];
+    $totalCreate = $c['brands'] + $c['models'] + $c['versions'] + $c['options'] + ($c['spare_parts'] ?? 0);
+    $totalUpdate = $u['models'] + $u['versions'] + $u['options'] + ($u['spare_parts'] ?? 0);
     // A file of nothing but errors should not offer a confirm button.
     $canApply = $totalCreate + $totalUpdate > 0;
 
@@ -14,7 +14,7 @@
         'supplier' => 'FOURNISSEUR', 'base_price' => 'PRIX HT', 'cost' => 'COUT HT',
         'currency' => 'DEVISE', 'included_equipment' => 'EQUIPEMENTS', 'is_active' => 'ACTIF',
         'price' => 'PV HT', 'category' => 'FAMILLE', 'description' => 'DESCRIPTION',
-        'vat_rate' => 'TVA', 'position' => 'ORDRE',
+        'vat_rate' => 'TVA', 'position' => 'ORDRE', 'reference' => 'REFERENCE',
     ];
     $show = fn ($v) => $v === null || $v === '' ? '—' : (is_bool($v) ? ($v ? 'oui' : 'non') : (string) $v);
 @endphp
@@ -37,14 +37,14 @@
                 <p class="text-2xl font-bold text-gray-900 mt-1">{{ $totalCreate }}</p>
                 <p class="text-xs text-gray-500 mt-1">
                     @if ($c['brands']) {{ $c['brands'] }} {{ __('brands') }} · @endif
-                    {{ $c['models'] }} {{ __('boats') }} · {{ $c['versions'] }} {{ __('versions') }} · {{ $c['options'] }} {{ __('options') }}
+                    {{ $c['models'] }} {{ __('boats') }} · {{ $c['versions'] }} {{ __('versions') }} · {{ $c['options'] }} {{ __('options') }} · {{ $c['spare_parts'] ?? 0 }} {{ __('spare parts') }}
                 </p>
             </div>
             <div class="bg-white rounded-2xl border border-gray-200 p-5">
                 <p class="text-xs uppercase tracking-wide text-gray-500 font-semibold">{{ __('Will update') }}</p>
                 <p class="text-2xl font-bold text-gray-900 mt-1">{{ $totalUpdate }}</p>
                 <p class="text-xs text-gray-500 mt-1">
-                    {{ $u['models'] }} {{ __('boats') }} · {{ $u['versions'] }} {{ __('versions') }} · {{ $u['options'] }} {{ __('options') }}
+                    {{ $u['models'] }} {{ __('boats') }} · {{ $u['versions'] }} {{ __('versions') }} · {{ $u['options'] }} {{ __('options') }} · {{ $u['spare_parts'] ?? 0 }} {{ __('spare parts') }}
                 </p>
             </div>
             <div class="bg-white rounded-2xl border border-gray-200 p-5">
@@ -116,7 +116,8 @@
                         @php
                             $touched = ($entry['model_action'] !== 'unchanged')
                                 || collect($entry['versions'])->contains(fn ($v) => $v['action'] !== 'unchanged')
-                                || collect($entry['options'])->contains(fn ($o) => $o['action'] !== 'unchanged');
+                                || collect($entry['options'])->contains(fn ($o) => $o['action'] !== 'unchanged')
+                                || collect($entry['spare_parts'] ?? [])->contains(fn ($s) => $s['action'] !== 'unchanged');
                         @endphp
                         <div class="px-5 py-4" x-data="{ open: {{ $touched ? 'true' : 'false' }} }">
                             <button type="button" x-on:click="open = ! open"
@@ -137,6 +138,8 @@
                                     $vUpd = collect($entry['versions'])->where('action', 'update')->count();
                                     $oNew = collect($entry['options'])->where('action', 'create')->count();
                                     $oUpd = collect($entry['options'])->where('action', 'update')->count();
+                                    $sNew = collect($entry['spare_parts'] ?? [])->where('action', 'create')->count();
+                                    $sUpd = collect($entry['spare_parts'] ?? [])->where('action', 'update')->count();
                                 @endphp
                                 <span class="text-xs text-gray-500 ml-auto">
                                     @if ($vNew || $vUpd)
@@ -144,6 +147,9 @@
                                     @endif
                                     @if ($oNew || $oUpd)
                                         · {{ __('options') }}: <span class="text-emerald-700">+{{ $oNew }}</span> / <span class="text-blue-700">~{{ $oUpd }}</span>
+                                    @endif
+                                    @if ($sNew || $sUpd)
+                                        · {{ __('spare parts') }}: <span class="text-emerald-700">+{{ $sNew }}</span> / <span class="text-blue-700">~{{ $sUpd }}</span>
                                     @endif
                                     @if (! $touched) {{ __('no change') }} @endif
                                 </span>
@@ -165,7 +171,7 @@
                                     </div>
                                 @endif
 
-                                @foreach ([__('Versions') => $entry['versions'], __('Options') => $entry['options']] as $groupLabel => $items)
+                                @foreach ([__('Versions') => $entry['versions'], __('Options') => $entry['options'], __('Spare parts') => ($entry['spare_parts'] ?? [])] as $groupLabel => $items)
                                     @php $items = collect($items)->where('action', '!=', 'unchanged'); @endphp
                                     @if ($items->isNotEmpty())
                                         <div class="rounded-lg bg-gray-50 px-3 py-2">
