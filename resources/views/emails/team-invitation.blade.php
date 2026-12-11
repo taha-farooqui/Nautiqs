@@ -5,11 +5,11 @@
         default                              => __('Salesperson'),
     };
 @endphp
-<x-email.layout :title="__('Join :company on Nautiqs', ['company' => $companyName])"
-    :preheader="__(':inviter has invited you to join :company on Nautiqs.', ['inviter' => $invite->invited_by_name, 'company' => $companyName])"
+<x-email.layout :title="__('You\'ve been invited to join :company on Nautiqs', ['company' => $companyName])"
+    :preheader="__('You\'ve been invited to join :company on Nautiqs.', ['company' => $companyName])"
     :footer-note="__('If you did not expect this email, you can safely ignore it.')">
     <x-email.text :strong="true">{{ __('Hello :name,', ['name' => $invite->name]) }}</x-email.text>
-    <x-email.text>{{ __(':inviter has invited you to join :company on Nautiqs as :role.', ['inviter' => $invite->invited_by_name, 'company' => $companyName, 'role' => $roleLabel]) }}
+    <x-email.text>{{ __('You\'ve been invited to join :company on Nautiqs as :role.', ['company' => $companyName, 'role' => $roleLabel]) }}
         {{ __('Click the button below to set your password and access the workspace.') }}</x-email.text>
     <x-email.panel :rows="[__('Workspace') => $companyName, __('Role') => $roleLabel, __('Email') => $invite->email]" />
     <x-email.button :href="$acceptUrl">{{ __('Accept invitation') }}</x-email.button>
