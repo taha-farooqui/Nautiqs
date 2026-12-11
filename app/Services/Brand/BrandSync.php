@@ -45,6 +45,21 @@ class BrandSync
      */
     public function syncAccount(BrandAccount $account, bool $notify = true): array
     {
+        // Serialise per account. Two overlapping publishes (a double-submitted
+        // "Import and publish", or an import + an editor save at once) used to
+        // race in the create-if-missing path and leave the dealer with
+        // duplicate option/spare copies. The lock removes the race; the
+        // self-heal dedupe in syncBoats cleans up any that slipped through.
+        $lock = \Illuminate\Support\Facades\Cache::lock('brand-sync:' . (string) $account->_id, 180);
+        try {
+            return $lock->block(45, fn () => $this->runSyncAccount($account, $notify));
+        } catch (\Illuminate\Contracts\Cache\LockTimeoutException) {
+            return $this->runSyncAccount($account, $notify);
+        }
+    }
+
+    private function runSyncAccount(BrandAccount $account, bool $notify = true): array
+    {
         $out = [];
         $accesses = BrandAccess::where('brand_account_id', (string) $account->_id)
             ->where('status', BrandAccess::STATUS_ACTIVE)->get();
@@ -165,8 +180,9 @@ class BrandSync
 
         // Versions
         $variants = BrandVariant::withoutGlobalScopes()->where('managed_brand_id', $brandId)->get();
-        $vCopies  = CompanyBoatVariant::withoutGlobalScopes()->where('company_id', $companyId)
-            ->whereNotNull('brand_variant_id')->get()->keyBy(fn ($v) => (string) $v->brand_variant_id);
+        $vCopies  = $this->dedupeCopies(
+            CompanyBoatVariant::withoutGlobalScopes()->where('company_id', $companyId)->whereNotNull('brand_variant_id')->get(),
+            fn ($v) => (string) $v->brand_variant_id, $changes);
         $seen = [];
         foreach ($variants as $v) {
             $parent = $copyIdByModel[(string) $v->brand_model_id] ?? null;
@@ -206,8 +222,9 @@ class BrandSync
 
         // Options
         $options = BrandOption::withoutGlobalScopes()->where('managed_brand_id', $brandId)->get();
-        $oCopies = CompanyOption::withoutGlobalScopes()->where('company_id', $companyId)
-            ->whereNotNull('brand_option_id')->get()->keyBy(fn ($o) => (string) $o->brand_option_id);
+        $oCopies = $this->dedupeCopies(
+            CompanyOption::withoutGlobalScopes()->where('company_id', $companyId)->whereNotNull('brand_option_id')->get(),
+            fn ($o) => (string) $o->brand_option_id, $changes);
         $seen = [];
         foreach ($options as $o) {
             $parent = $copyIdByModel[(string) $o->brand_model_id] ?? null;
@@ -250,8 +267,9 @@ class BrandSync
         // Spare parts — same shape as options; the dealer's purchase price
         // falls in the "options" level category.
         $spares  = BrandSparePart::withoutGlobalScopes()->where('managed_brand_id', $brandId)->get();
-        $sCopies = CompanySparePart::withoutGlobalScopes()->where('company_id', $companyId)
-            ->whereNotNull('brand_spare_part_id')->get()->keyBy(fn ($s) => (string) $s->brand_spare_part_id);
+        $sCopies = $this->dedupeCopies(
+            CompanySparePart::withoutGlobalScopes()->where('company_id', $companyId)->whereNotNull('brand_spare_part_id')->get(),
+            fn ($s) => (string) $s->brand_spare_part_id, $changes);
         $seen = [];
         foreach ($spares as $s) {
             $parent = $copyIdByModel[(string) $s->brand_model_id] ?? null;
@@ -481,6 +499,27 @@ class BrandSync
     private function brandsOf(BrandAccount $account)
     {
         return ManagedBrand::withoutGlobalScopes()->where('brand_account_id', (string) $account->_id)->get();
+    }
+
+    /**
+     * Collapse accidental duplicate dealer copies (one per brand id) and return
+     * the survivors keyed by that brand id. A past concurrent publish could
+     * create two copies for a single brand record; keep one — preferring a copy
+     * the dealer gave a special price — and delete the rest.
+     */
+    private function dedupeCopies($copies, callable $key, int &$changes)
+    {
+        $out = collect();
+        foreach ($copies->groupBy($key) as $k => $grp) {
+            if ((string) $k === '') continue;
+            $keep = $grp->first(fn ($x) => (bool) ($x->cost_override ?? false)) ?? $grp->first();
+            foreach ($grp as $x) {
+                if ((string) $x->_id !== (string) $keep->_id) { $x->delete(); $changes++; }
+            }
+            $out[(string) $k] = $keep;
+        }
+
+        return $out;
     }
 
     /** Fill and save only when something actually changed. 1 = changed. */

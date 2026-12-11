@@ -438,8 +438,9 @@
                                         <span class="text-xs text-gray-400">%</span>
                                     </div>
                                     <div class="w-24 sm:w-28 text-right shrink-0">
-                                        <span class="text-sm font-semibold {{ $row->discount > 0 ? 'text-orange-600' : 'text-gray-900' }}">{{ number_format($row->line, 0, ',', ' ') }} {{ $sym }}</span>
-                                        @if ($row->discount > 0)<div class="text-[10px] text-gray-400 line-through">{{ number_format($row->price * $row->quantity, 0, ',', ' ') }} {{ $sym }}</div>@endif
+                                        {{-- Follows the HT/TTC toggle like the summary: $d() adds VAT in TTC mode. --}}
+                                        <span class="text-sm font-semibold {{ $row->discount > 0 ? 'text-orange-600' : 'text-gray-900' }}">{{ number_format($d($row->line), 0, ',', ' ') }} {{ $sym }}</span>
+                                        @if ($row->discount > 0)<div class="text-[10px] text-gray-400 line-through">{{ number_format($d($row->price * $row->quantity), 0, ',', ' ') }} {{ $sym }}</div>@endif
                                     </div>
                                     <button type="button" wire:click="toggleSparePart('{{ $row->id }}')" class="text-gray-400 hover:text-red-600 shrink-0" title="{{ __('Remove') }}"><i class="ri-close-line"></i></button>
                                 </div>

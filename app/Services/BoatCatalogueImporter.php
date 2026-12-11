@@ -136,7 +136,7 @@ class BoatCatalogueImporter
         $optionRows = Xlsx::sheet($sheets, [BoatCatalogueExporter::SHEET_OPTIONS, 'Options']);
         // Only read the spare-parts sheet when it is really there — Xlsx::sheet
         // falls back to the first sheet, which would mistake the BATEAUX grid for it.
-        $spareNames = [BoatCatalogueExporter::SHEET_SPAREPARTS, 'SPARES', 'PIECES', 'PIECES DETACHEES'];
+        $spareNames = [BoatCatalogueExporter::SHEET_SPAREPARTS, 'SPARE PARTS', 'SPARES', 'PIECES'];
         $spareRows  = $this->hasSheet($sheets, $spareNames) ? Xlsx::sheet($sheets, $spareNames) : [];
 
         // A single-sheet file is a boat sheet: that is the one people hand-type.

@@ -47,7 +47,7 @@ class BoatCatalogueExporter
 {
     public const SHEET_BOATS      = 'BATEAUX';
     public const SHEET_OPTIONS    = 'OPTIONS';
-    public const SHEET_SPAREPARTS = 'SPARE PARTS';
+    public const SHEET_SPAREPARTS = 'PIECES DETACHEES';
 
     public const BOAT_HEADERS = [
         'MARQUE', 'MODELE', 'VERSION', 'PRIX HT', 'COUT HT', 'DEVISE', 'EQUIPEMENTS INCLUS',
