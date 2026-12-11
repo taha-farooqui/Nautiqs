@@ -5,7 +5,7 @@
         default                              => __('Salesperson'),
     };
 @endphp
-<x-email.layout :title="__('You\'ve been invited to join :company on Nautiqs', ['company' => $companyName])"
+<x-email.layout :title="__('You\'ve been invited to join Nautiqs')"
     :preheader="__('You\'ve been invited to join :company on Nautiqs.', ['company' => $companyName])"
     :footer-note="__('If you did not expect this email, you can safely ignore it.')">
     <x-email.text :strong="true">{{ __('Hello :name,', ['name' => $invite->name]) }}</x-email.text>
