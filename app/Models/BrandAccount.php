@@ -172,6 +172,37 @@ class BrandAccount extends Model
         return $n > 0 ? min($n, self::MAX_LEVELS) : self::LEVEL_COUNT;
     }
 
+    /**
+     * How many price levels appear in the catalogue — the Excel export/import
+     * and the per-product editor. The account always keeps its levels (the
+     * Levels page shows them all), but a level left at 0 % in every category
+     * does not count here, so a brand that uses a single level gets a one-level
+     * catalogue instead of being forced to three columns. Trailing empty levels
+     * are dropped (never a gap), with a minimum of one. In exact-price mode
+     * every configured level counts — prices are typed per product, so 0 % has
+     * no meaning there.
+     */
+    public function catalogueLevelCount(): int
+    {
+        if ($this->isExactPricing()) {
+            return $this->levelCount();
+        }
+        $levels = $this->levelsResolved();
+        for ($n = $this->levelCount(); $n >= 1; $n--) {
+            if (array_sum($levels[$n]['pct']) > 0) {
+                return $n;
+            }
+        }
+
+        return 1;
+    }
+
+    /** levelsResolved(), limited to the levels that appear in the catalogue. */
+    public function catalogueLevels(): array
+    {
+        return array_slice($this->levelsResolved(), 0, $this->catalogueLevelCount(), true);
+    }
+
     public function levelsResolved(): array
     {
         $stored = is_array($this->levels) ? array_values($this->levels) : [];

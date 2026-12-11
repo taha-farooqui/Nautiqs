@@ -143,7 +143,7 @@ class CatalogueController extends Controller
     {
         $account = $this->account();
         BrandModel::findOrFail($id); // scope to the manager's own model
-        $count = $account->levelCount();
+        $count = $account->catalogueLevelCount();
         $ex = fn ($first) => array_merge([$first], array_fill(0, $count - 1, ''));
 
         return $this->downloadSpareParts($account, [
@@ -157,7 +157,7 @@ class CatalogueController extends Controller
     {
         $account = $this->account();
         BrandModel::findOrFail($id);
-        $count = $account->levelCount();
+        $count = $account->catalogueLevelCount();
 
         $rows = BrandSparePart::where('brand_model_id', $id)->where('is_archived', '!=', true)
             ->orderBy('position')->get()->map(fn ($s) => array_merge([
@@ -170,7 +170,7 @@ class CatalogueController extends Controller
 
     private function downloadSpareParts($account, array $rows, string $filename)
     {
-        $count   = $account->levelCount();
+        $count   = $account->catalogueLevelCount();
         $headers = array_merge(['REFERENCE', 'DESIGNATION', 'CATEGORIE', 'PRIX PUBLIC HT', 'TVA', 'DEVISE'], BrandTransfer::levelHeaders($count));
         $widths  = array_merge([20, 40, 20, 16, 8, 10], array_fill(0, $count, 14));
 
@@ -256,7 +256,7 @@ class CatalogueController extends Controller
         $modelId = (string) $model->_id;
         $base = ['brand_model_id' => $modelId, 'managed_brand_id' => (string) $model->managed_brand_id];
 
-        $levels = $this->account()->levelCount();
+        $levels = $this->account()->catalogueLevelCount();
         $defaultCurrency = $this->account()->currencyCode();
         $keep = [];
         foreach (array_values($data['versions'] ?? []) as $i => $row) {
@@ -331,7 +331,7 @@ class CatalogueController extends Controller
     private function levelsOf($item): array
     {
         $out = [];
-        for ($l = 1; $l <= $this->account()->levelCount(); $l++) $out[] = $item->exactLevelPrice($l);
+        for ($l = 1; $l <= $this->account()->catalogueLevelCount(); $l++) $out[] = $item->exactLevelPrice($l);
         return $out;
     }
 
@@ -340,7 +340,7 @@ class CatalogueController extends Controller
     {
         $pricing = new BrandPricing($account);
         $out = [];
-        foreach ($account->levelsResolved() as $n => $lvl) {
+        foreach ($account->catalogueLevels() as $n => $lvl) {
             $optionsPct = $pricing->percent('options', $n, $brand);
             // Spare parts share the "options" discount category — no separate
             // level screen column — so their placeholder uses the same %.

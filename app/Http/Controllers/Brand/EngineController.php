@@ -124,7 +124,7 @@ class EngineController extends Controller
         return view('brand.engines.form', [
             'account' => $account, 'engine' => $engine, 'brands' => $brands,
             'accessories' => BrandEngineAccessory::orderBy('type')->orderBy('label')->get(),
-            'levels' => collect($account->levelsResolved())->map(fn ($l, $n) => ['n' => $n, 'name' => $l['name'], 'pct' => $pricing->percent('engines', $n, $brand)])->values(),
+            'levels' => collect($account->catalogueLevels())->map(fn ($l, $n) => ['n' => $n, 'name' => $l['name'], 'pct' => $pricing->percent('engines', $n, $brand)])->values(),
         ]);
     }
 
@@ -139,7 +139,7 @@ class EngineController extends Controller
         return view('brand.engines.accessory-form', [
             'account' => $account, 'acc' => $acc, 'type' => $type, 'brands' => $brands, 'linked' => $linked,
             'engines' => BrandEngine::where('is_archived', '!=', true)->orderBy('horsepower')->orderBy('code')->get(),
-            'levels' => collect($account->levelsResolved())->map(fn ($l, $n) => ['n' => $n, 'name' => $l['name'],
+            'levels' => collect($account->catalogueLevels())->map(fn ($l, $n) => ['n' => $n, 'name' => $l['name'],
                 'kits' => $pricing->percent('kits', $n, $brand), 'propellers' => $pricing->percent('propellers', $n, $brand)])->values(),
         ]);
     }
@@ -173,7 +173,7 @@ class EngineController extends Controller
             'price' => round((float) $d['price'], 2),
             'vat_rate' => isset($d['vat_rate']) && $d['vat_rate'] !== '' ? (float) $d['vat_rate'] : 20,
             'currency' => ($d['currency'] ?? null) ?: $this->account()->currencyCode(),
-            'level_prices' => BrandEngine::cleanLevelPrices($d['levels'] ?? [], $this->account()->levelCount()),
+            'level_prices' => BrandEngine::cleanLevelPrices($d['levels'] ?? [], $this->account()->catalogueLevelCount()),
             'accessory_ids' => array_values(array_intersect(array_map('strval', $d['accessory_ids'] ?? []), $own)),
         ];
     }
@@ -202,7 +202,7 @@ class EngineController extends Controller
             'reference' => $d['reference'] ?? null, 'price' => round((float) $d['price'], 2),
             'vat_rate' => isset($d['vat_rate']) && $d['vat_rate'] !== '' ? (float) $d['vat_rate'] : 20,
             'currency' => ($d['currency'] ?? null) ?: $this->account()->currencyCode(),
-            'level_prices' => BrandEngineAccessory::cleanLevelPrices($d['levels'] ?? [], $this->account()->levelCount()),
+            'level_prices' => BrandEngineAccessory::cleanLevelPrices($d['levels'] ?? [], $this->account()->catalogueLevelCount()),
         ];
     }
 

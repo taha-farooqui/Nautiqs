@@ -55,7 +55,7 @@ class BrandSparePartImporter
             return $out;
         }
 
-        $count     = $account->levelCount();
+        $count     = $account->catalogueLevelCount();
         $levelCols = $this->levelColumns($rawHeaders, $count);
 
         $modelId   = (string) $model->_id;

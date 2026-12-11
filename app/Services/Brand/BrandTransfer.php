@@ -40,7 +40,7 @@ class BrandTransfer
 
     public function export(BrandAccount $account, bool $template = false): string
     {
-        $count = $account->levelCount();
+        $count = $account->catalogueLevelCount();
         $L = self::levelHeaders($count);
         $lw = array_fill(0, $count, 14);
         $brands = ManagedBrand::orderBy('position')->orderBy('name')->get();
@@ -107,7 +107,7 @@ class BrandTransfer
     public function import(BrandAccount $account, string $path): array
     {
         $book = Xlsx::read($path);
-        $this->levelCount = $account->levelCount();
+        $this->levelCount = $account->catalogueLevelCount();
         $this->defaultCurrency = $account->currencyCode();
         $this->brands = ManagedBrand::all()->mapWithKeys(fn ($b) => [$this->key($b->name) => $b]);
         $this->out = ['created' => 0, 'updated' => 0, 'errors' => []];
