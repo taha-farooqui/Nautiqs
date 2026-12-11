@@ -37,10 +37,8 @@ class TeamInvitation extends Mailable
 
     public function envelope(): Envelope
     {
-        $companyName = $this->workspaceName();
-
         return new Envelope(
-            subject: __("You've been invited to join :company on Nautiqs", ['company' => $companyName]),
+            subject: __("You've been invited to join Nautiqs"),
         );
     }
 
